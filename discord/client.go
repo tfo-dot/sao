@@ -12,8 +12,8 @@ import (
 	"sao/utils"
 	"sao/world"
 	"sao/world/party"
-	"sao/world/tournament"
 	"slices"
+	"strings"
 
 	"github.com/disgoorg/disgo"
 	"github.com/disgoorg/disgo/bot"
@@ -21,12 +21,10 @@ import (
 	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/disgo/gateway"
 	"github.com/disgoorg/snowflake/v2"
-	"github.com/google/uuid"
 )
 
 var World *world.World
 var Client *bot.Client
-var Choices = make([]types.DiscordChoice, 0)
 
 func StartClient() {
 	client, err := disgo.New(data.Config.Token,
@@ -38,15 +36,15 @@ func StartClient() {
 			if e.Message.Content == "sao:dump" && e.Message.Author.ID.String() == data.Config.Owner {
 				rawBackup := World.CreateBackup()
 
-				e.Client().Rest().AddReaction(e.Message.ChannelID, e.Message.ID, data.Config.Emote)
+				e.Client().Rest.AddReaction(e.Message.ChannelID, e.Message.ID, data.Config.Emote)
 
-				chanel, err := e.Client().Rest().CreateDMChannel(snowflake.MustParse(data.Config.Owner))
+				chanel, err := e.Client().Rest.CreateDMChannel(snowflake.MustParse(data.Config.Owner))
 
 				if err != nil {
 					return
 				}
 
-				_, err = e.Client().Rest().CreateMessage(
+				_, err = e.Client().Rest.CreateMessage(
 					chanel.ID(),
 					discord.MessageCreate{Files: []*discord.File{{Name: "backup.json", Reader: bytes.NewReader(rawBackup)}}})
 
@@ -63,23 +61,23 @@ func StartClient() {
 				data.WorldConfig = data.GetWorldConfig()
 				data.Items = data.GetItems()
 
-				e.Client().Rest().AddReaction(e.Message.ChannelID, e.Message.ID, data.Config.Emote)
+				e.Client().Rest.AddReaction(e.Message.ChannelID, e.Message.ID, data.Config.Emote)
 			}
 		}),
 		bot.WithEventListenerFunc(commandListener),
 		bot.WithEventListenerFunc(AutocompleteHandler),
 		bot.WithEventListenerFunc(ComponentHandler),
 		bot.WithEventListenerFunc(ModalSubmitHandler),
-		bot.WithGatewayConfigOpts(gateway.WithIntents(gateway.IntentGuildMessages, gateway.IntentMessageContent)),
+		bot.WithGatewayConfigOpts(gateway.WithIntents(gateway.IntentGuildMessages, gateway.IntentMessageContent, gateway.IntentDirectMessages)),
 	)
 
 	if err != nil {
 		panic(err)
 	}
 
-	Client = &client
+	Client = client
 
-	if _, err = (*Client).Rest().SetGuildCommands((*Client).ApplicationID(), snowflake.MustParse(data.Config.GuildID), DISCORD_COMMANDS); err != nil {
+	if _, err = (*Client).Rest.SetGlobalCommands((*Client).ApplicationID, DISCORD_COMMANDS); err != nil {
 		fmt.Println("error while registering commands")
 	}
 
@@ -94,37 +92,115 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 	interactionData := event.SlashCommandInteractionData()
 
 	user := event.User()
-	member := event.Member()
 
 	var playerChar *player.Player
 
 	for _, pl := range World.Players {
-		if pl.Meta.UserID == user.ID.String() {
+		if pl.Meta.Account.DiscordId == user.ID.String() {
 			playerChar = pl
 		}
 	}
 
-	if interactionData.CommandName() != "create" && interactionData.CommandName() != "turniej" && playerChar == nil {
+	if interactionData.CommandName() != "create" && interactionData.CommandName() != "turniej" && interactionData.CommandName() != "pomoc" && interactionData.CommandName() != "mapa" && playerChar == nil {
 		event.CreateMessage(noCharMessage)
 		return
 	}
 
 	switch interactionData.CommandName() {
+	case "pomoc":
+		event.CreateMessage(helpMessage)
+		return
+	case "mapa":
+		floorNames := make([]string, 0, len(data.FloorMap))
+		for name := range data.FloorMap {
+			floorNames = append(floorNames, name)
+		}
+		slices.Sort(floorNames)
+
+		embed := discord.NewEmbed().
+			WithTitle("Mapa świata").
+			WithDescription("Użyj `/travel`, aby przenieść się do wybranej lokacji.")
+
+		for _, floorName := range floorNames {
+			floor := data.FloorMap[floorName]
+			unlocked := floor.Unlocked
+			if playerChar != nil {
+				unlocked = playerChar.Meta.HasFloorUnlocked(floor)
+			}
+			if !unlocked {
+				embed = embed.AddField(floor.Name, "🔒 Piętro zablokowane", false)
+				continue
+			}
+
+			var lines strings.Builder
+			for _, loc := range floor.Locations {
+				if !loc.Unlocked {
+					continue
+				}
+
+				prefix := "•"
+				if playerChar != nil && playerChar.Meta.Location != nil &&
+					playerChar.Meta.Location.Floor == floor.Name &&
+					playerChar.Meta.Location.Name == loc.Name {
+					prefix = "📍"
+				}
+
+				locType := "Strefa walki"
+				if loc.CityPart {
+					locType = "Miasto"
+				}
+
+				lines.WriteString(fmt.Sprintf("%s **%s** (%s)\n", prefix, loc.Name, locType))
+			}
+
+			value := lines.String()
+			if value == "" {
+				value = "Brak odblokowanych lokacji"
+			}
+
+			embed = embed.AddField(floor.Name, value, false)
+		}
+
+		event.CreateMessage(discord.NewMessageCreate().AddEmbeds(embed).WithEphemeral(true))
+		return
+	case "travel":
+		locFloor := interactionData.String("piętro")
+		locName := interactionData.String("lokacja")
+
+		loc := data.FloorMap.FindLocation(
+			func(l types.Location) bool {
+				return l.Floor == locFloor && l.Name == locName
+			},
+		)
+
+		floor, floorExists := data.FloorMap[locFloor]
+		if !floorExists || !playerChar.Meta.HasFloorUnlocked(floor) {
+			event.CreateMessage(MessageContent("Nie odblokowano jeszcze tego piętra", true))
+			return
+		}
+
+		if loc == nil || loc.Unlocked == false {
+			event.CreateMessage(MessageContent("Nie znaleziono takiego miejsca", true))
+			return
+		}
+
+		if playerChar.Meta.FightInstance != nil {
+			event.CreateMessage(MessageContent("Jesteś w walce, najpierw ją skończ...", true))
+			return
+		}
+
+		playerChar.Meta.Location = loc
+		event.CreateMessage(MessageContent("Wszystko okej! Witamy w nowej lokacji", true))
+
 	case "create":
-		if !isAdmin(member) {
-			event.CreateMessage(MessageContent("Nie masz uprawnień do tej komendy", true))
-			return
-		}
-
 		charName := interactionData.String("nazwa")
-		charUser := interactionData.User("gracz")
 
-		if World.GetPlayer(charUser.ID.String()) != nil {
-			event.CreateMessage(MessageContent("Gracz ma już postać", true))
+		if World.GetPlayer(user.ID.String()) != nil {
+			event.CreateMessage(MessageContent("Masz już postać", true))
 			return
 		}
 
-		newPlayer := player.NewPlayer(charName, charUser.ID.String())
+		newPlayer := player.NewPlayer(charName, user.ID.String())
 
 		World.Players[newPlayer.GetUUID()] = &newPlayer
 
@@ -135,7 +211,6 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 			return
 		}
 
-		(*Client).Rest().AddMemberRole(*event.GuildID(), charUser.ID, snowflake.MustParse(data.Config.RoleID))
 		return
 	case "info":
 		if mentionedUser, exists := interactionData.OptUser("gracz"); exists {
@@ -169,7 +244,7 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 
 		lvlText := fmt.Sprint(playerChar.XP.Level)
 
-		if playerChar.XP.Level >= data.FloorMap.GetUnlockedFloorCount()*5 {
+		if playerChar.XP.Level >= (playerChar.GetUnlockedFloorCount()*5)-1 {
 			lvlText += " MAX"
 		} else {
 			lvlText += fmt.Sprintf(" %d/%d", playerChar.XP.Exp, (playerChar.XP.Level*100)+100)
@@ -187,11 +262,11 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 			derivedStatsText = "Brak"
 		}
 
-		messageBuilder := discord.NewMessageCreateBuilder().
+		messageBuilder := discord.NewMessageCreate().
 			AddEmbeds(
-				discord.NewEmbedBuilder().
+				discord.NewEmbed().
 					AddField("Nazwa", playerChar.GetName(), true).
-					AddField("Gracz", fmt.Sprintf("<@%s>", playerChar.Meta.UserID), true).
+					AddField("Gracz", playerChar.FormatMention(types.PlatformDiscord), true).
 					AddField("HP", fmt.Sprintf("%d/%d", playerChar.Stats.HP, playerChar.GetStat(types.STAT_HP)), true).
 					AddField("Mana", fmt.Sprintf("%d/%d", playerChar.GetCurrentMana(), playerChar.GetStat(types.STAT_MANA)), true).
 					AddField("Atak", fmt.Sprintf("%d", playerChar.GetStat(types.STAT_AD)), true).
@@ -201,15 +276,15 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 					AddField("SPD/AGL", fmt.Sprintf("%d/%d", playerChar.GetStat(types.STAT_SPD), playerChar.GetStat(types.STAT_AGL)), true).
 					AddField("W walce?", inFightText, true).
 					AddField("W party?", inPartyText, true).
-					AddField("Dynamiczne statystyki", derivedStatsText, true).
-					Build(),
+					AddField("Gdzie?", fmt.Sprintf("%s - %s", playerChar.Meta.Location.Floor, playerChar.Meta.Location.Name), true).
+					AddField("Dynamiczne statystyki", derivedStatsText, true),
 			)
 
 		if playerChar.Stats.HP > 0 && playerChar.Stats.HP < playerChar.GetStat(types.STAT_HP) {
-			messageBuilder.AddActionRow(discord.NewPrimaryButton("Czekaj do 100% HP", "utils|wait"))
+			messageBuilder = messageBuilder.AddActionRow(discord.NewPrimaryButton("Czekaj do 100% HP", "utils|wait"))
 		}
 
-		event.CreateMessage(messageBuilder.Build())
+		event.CreateMessage(messageBuilder)
 	case "skill":
 		switch *interactionData.SubCommandName {
 		case "pokaż":
@@ -225,10 +300,10 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 				}
 			}
 
-			embed := discord.NewEmbedBuilder()
+			embed := discord.NewEmbed()
 
 			if len(playerChar.Inventory.LevelSkills) == 0 {
-				embed.AddField("Umiejętności za lvl", "Brak", false)
+				embed = embed.AddField("Umiejętności za lvl", "Brak", false)
 			}
 
 			tempArray := make([]LevelField, len(playerChar.Inventory.LevelSkills))
@@ -265,10 +340,10 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 			})
 
 			for _, field := range tempArray {
-				embed.AddField(field.Field.Name, field.Field.Value, false)
+				embed = embed.AddField(field.Field.Name, field.Field.Value, false)
 			}
 
-			event.CreateMessage(MessageEmbed(embed.Build()))
+			event.CreateMessage(MessageEmbed(embed))
 
 			return
 		case "odblokuj":
@@ -277,22 +352,21 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 			if _, exists := playerChar.Inventory.LevelSkills[lvl]; exists {
 				event.CreateMessage(
 					discord.
-						NewMessageCreateBuilder().
-						SetContent("Odblokowano już umiejętność na tym poziomie").
-						SetEphemeral(true).
-						Build(),
+						NewMessageCreate().
+						WithContent("Odblokowano już umiejętność na tym poziomie").
+						WithEphemeral(true),
 				)
 				return
 			}
 
 			if lvl%10 == 0 {
 				path := playerChar.GetSkillPath()
-				embed := discord.NewEmbedBuilder()
+				embed := discord.NewEmbed()
 
 				buttons := make([]discord.InteractiveComponent, 0)
 
 				for idx, skill := range inventory.AVAILABLE_SKILLS[path][lvl] {
-					embed.AddField(
+					embed = embed.AddField(
 						fmt.Sprintf("[%d] %s", idx+1, skill.GetName()), skill.GetDescription(), false,
 					)
 
@@ -302,14 +376,14 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 				}
 
 				event.CreateMessage(discord.MessageCreate{
-					Embeds:     []discord.Embed{embed.Build()},
-					Components: []discord.ContainerComponent{discord.NewActionRow(buttons...)},
+					Embeds:     []discord.Embed{embed},
+					Components: []discord.LayoutComponent{discord.NewActionRow(buttons...)},
 				})
 
 				return
 			}
 
-			embed := discord.NewEmbedBuilder()
+			embed := discord.NewEmbed()
 
 			buttons := make([]discord.InteractiveComponent, 0)
 
@@ -321,14 +395,14 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 				}
 
 				for idx, skill := range skills {
-					upgradeMsg := ""
+					var upgradeMsg strings.Builder
 
 					for _, upgrade := range skill.GetUpgrades() {
-						upgradeMsg += fmt.Sprintf("\n- %s", upgrade.Description)
+						upgradeMsg.WriteString(fmt.Sprintf("\n- %s", upgrade.Description))
 					}
 
-					embed.AddField(
-						skill.GetName(), fmt.Sprintf("%s\nUlepszenia:%s", skill.GetDescription(), upgradeMsg), false,
+					embed = embed.AddField(
+						skill.GetName(), fmt.Sprintf("%s\nUlepszenia:%s", skill.GetDescription(), upgradeMsg.String()), false,
 					)
 
 					buttons = append(buttons, discord.NewPrimaryButton(
@@ -342,14 +416,14 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 				return
 			}
 
-			containers := make([]discord.ContainerComponent, 0)
+			containers := make([]discord.LayoutComponent, 0)
 			containers = append(containers, discord.NewActionRow())
 
 			tempButtons := make([]discord.InteractiveComponent, len(buttons))
 			copy(tempButtons, buttons)
 
 			for len(tempButtons) > 0 {
-				if len(containers[len(containers)-1].(discord.ActionRowComponent).Components()) == 5 {
+				if len(containers[len(containers)-1].(discord.ActionRowComponent).Components) == 5 {
 					containers = append(containers, discord.NewActionRow())
 				}
 
@@ -357,7 +431,7 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 				tempButtons = tempButtons[1:]
 			}
 
-			if len(containers[len(containers)-1].Components()) == 0 {
+			if len(containers[len(containers)-1].(discord.ActionRowComponent).Components) == 0 {
 				containers = containers[:len(containers)-1]
 			}
 
@@ -367,7 +441,7 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 			}
 
 			event.CreateMessage(discord.MessageCreate{
-				Embeds: []discord.Embed{embed.Build()}, Components: containers,
+				Embeds: []discord.Embed{embed}, Components: containers,
 			})
 
 			return
@@ -409,10 +483,10 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 			}
 
 			buttons := make([]discord.InteractiveComponent, 0)
-			embed := discord.NewEmbedBuilder()
+			embed := discord.NewEmbed()
 
 			for idx, upgrade := range availableUpgrades {
-				embed.AddField(fmt.Sprintf("Ulepszenie %v", idx+1), upgrade.Description, false)
+				embed = embed.AddField(fmt.Sprintf("Ulepszenie %v", idx+1), upgrade.Description, false)
 
 				buttons = append(buttons, discord.NewPrimaryButton(
 					fmt.Sprintf("Ulepsz %v", idx+1), fmt.Sprintf("sup|%d|%d", lvl, idx),
@@ -420,17 +494,17 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 			}
 
 			event.CreateMessage(
-				discord.NewMessageCreateBuilder().AddEmbeds(embed.Build()).AddActionRow(buttons...).Build(),
+				discord.NewMessageCreate().AddEmbeds(embed).AddActionRow(buttons...),
 			)
 
 		}
 	case "plecak":
 		switch *interactionData.SubCommandName {
 		case "pokaż":
-			embed := discord.NewEmbedBuilder()
+			embed := discord.NewEmbed()
 
 			if len(playerChar.Inventory.Items) == 0 {
-				embed.AddField("Przedmioty", fmt.Sprintf("%d/10", 0), false)
+				embed = embed.AddField("Przedmioty", fmt.Sprintf("%d/10", 0), false)
 			} else {
 				count := 0
 
@@ -440,7 +514,7 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 					}
 				}
 
-				embed.AddField("Przedmioty", fmt.Sprintf("%d/10", count), false)
+				embed = embed.AddField("Przedmioty", fmt.Sprintf("%d/10", count), false)
 			}
 
 			for _, item := range playerChar.Inventory.Items {
@@ -448,81 +522,76 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 					continue
 				}
 
-				embed.AddField(item.Name, item.Description, false)
+				embed = embed.AddField(item.Name, item.Description, false)
 			}
 
 			event.CreateMessage(MessageEmbed(
-				embed.AddField("Złoto", fmt.Sprintf("%d", playerChar.Inventory.Gold), false).Build()),
+				embed.AddField("Złoto", fmt.Sprintf("%d", playerChar.Inventory.Gold), false)),
 			)
 
 			return
 		}
 	case "szukaj":
-		dChannel, error := (*Client).Rest().GetChannel(event.Channel().ID())
+		dChannel, error := (*Client).Rest.GetChannel(event.Channel().ID())
 
 		if error != nil {
 			event.CreateMessage(MessageContent("Nie można znaleźć kanału", true))
 			return
 		}
 
-		var channelId string
 		var threadId string
 
 		if threadChannel, ok := dChannel.(discord.GuildThread); ok {
-			threadChannel.ParentID()
-
-			textChannel, error := (*Client).Rest().GetChannel(*threadChannel.ParentID())
+			_, error := (*Client).Rest.GetChannel(*threadChannel.ParentID())
 
 			if error != nil {
 				event.CreateMessage(MessageContent("Nie można znaleźć kanału", true))
 				return
 			}
 
-			channelId = textChannel.ID().String()
 			threadId = dChannel.ID().String()
 		} else {
-			channelId = dChannel.ID().String()
+			threadId = dChannel.ID().String()
 		}
 
-		loc := data.FloorMap.FindLocation(func(l types.Location) bool { return l.CID == channelId })
+		// Protection against edge cases biting me in the ass later
+		if playerChar.Meta.Location == nil {
+			pLoc := data.FloorMap.FindLocation(func(l types.Location) bool {
+				return l.Name == data.PlayerDefaults.Location[1] && l.Floor == data.PlayerDefaults.Location[0]
+			})
 
-		println(channelId)
+			playerChar.Meta.Location = pLoc
+		}
 
-		if loc == nil {
+		if playerChar.Meta.Location.CityPart {
 			event.CreateMessage(discord.
-				NewMessageCreateBuilder().
-				SetContent("Nie rozpoznaje tego kanału...").
-				SetEphemeral(true).
-				Build(),
+				NewMessageCreate().
+				WithContent("Nie ma czego tu szukać...").
+				WithEphemeral(true),
 			)
 			return
 		}
 
-		if loc.CityPart {
-			event.CreateMessage(discord.
-				NewMessageCreateBuilder().
-				SetContent("Nie ma czego tu szukać...").
-				SetEphemeral(true).
-				Build(),
-			)
+		msg, after := World.PlayerSearch(playerChar.GetUUID(), threadId)
+		if msg == nil {
+			event.CreateMessage(MessageContent("Nie można teraz szukać...", true))
 			return
 		}
 
-		World.PlayerSearch(playerChar.GetUUID(), threadId, event)
+		_ = event.CreateMessage(RenderMessageCreate(*msg).WithEphemeral(true))
 
-		event.CreateMessage(MessageContent("Szukanie...", true))
-
-		go World.PlayerSearch(playerChar.GetUUID(), threadId, event)
+		if after != nil {
+			go after()
+		}
 
 		return
 	case "party":
 		if playerChar.Meta.Party == nil && *interactionData.SubCommandName != "zapros" {
 			event.CreateMessage(
 				discord.
-					NewMessageCreateBuilder().
-					SetContent("Nie jesteś w party").
-					SetEphemeral(true).
-					Build(),
+					NewMessageCreate().
+					WithContent("Nie jesteś w party").
+					WithEphemeral(true),
 			)
 			return
 		}
@@ -536,7 +605,7 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 			for _, member := range partyObj.Players {
 				memberObj := World.Players[member.PlayerUuid]
 
-				partyMembersText += fmt.Sprintf("<@%s> - %s\n", memberObj.Meta.UserID, memberObj.GetName())
+				partyMembersText += fmt.Sprintf("%s - %s\n", memberObj.FormatMention(types.PlatformDiscord), memberObj.GetName())
 			}
 
 			if partyMembersText[len(partyMembersText)-1] == '\n' {
@@ -545,10 +614,9 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 
 			event.CreateMessage(
 				MessageEmbed(
-					discord.NewEmbedBuilder().
+					discord.NewEmbed().
 						AddField("Członkowie", partyMembersText, false).
-						AddField("Lider", fmt.Sprintf("<@%s> - %s\n", partyLeader.Meta.UserID, partyLeader.GetName()), false).
-						Build(),
+						AddField("Lider", fmt.Sprintf("%s - %s\n", partyLeader.FormatMention(types.PlatformDiscord), partyLeader.GetName()), false),
 				),
 			)
 
@@ -587,7 +655,7 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 				return
 			}
 
-			ch, error := event.Client().Rest().CreateDMChannel(mentionedUser.ID)
+			ch, error := event.Client().Rest.CreateDMChannel(mentionedUser.ID)
 
 			if error != nil {
 				event.CreateMessage(MessageContent("Nie można wysłać wiadomości do gracza", true))
@@ -596,13 +664,12 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 
 			chID := ch.ID()
 
-			_, error = event.Client().Rest().CreateMessage(chID, discord.NewMessageCreateBuilder().
-				SetContent(fmt.Sprintf("<@%s> (%s) zaprasza cię do party", user.ID.String(), playerChar.GetName())).
+			_, error = event.Client().Rest.CreateMessage(chID, discord.NewMessageCreate().
+				WithContent(fmt.Sprintf("%s (%s) zaprasza cię do party", playerChar.FormatMention(types.PlatformDiscord), playerChar.GetName())).
 				AddActionRow(
 					discord.NewPrimaryButton("Akceptuj", "party/res|"+(playerChar.Meta.Party.UUID).String()),
 					discord.NewDangerButton("Odrzuć", "party/rej|"+(playerChar.Meta.Party.UUID).String()),
-				).
-				Build(),
+				),
 			)
 
 			if error != nil {
@@ -684,10 +751,9 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 			if mentionedUser.ID == user.ID {
 				event.CreateMessage(
 					discord.
-						NewMessageCreateBuilder().
-						SetContent("Nie możesz zmienić roli samego siebie").
-						SetEphemeral(true).
-						Build(),
+						NewMessageCreate().
+						WithContent("Nie możesz zmienić roli samego siebie").
+						WithEphemeral(true),
 				)
 				return
 			}
@@ -746,20 +812,12 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 	case "sklep":
 		switch *interactionData.SubCommandName {
 		case "pokaż":
-
-			channelId := event.Channel().ID()
-
-			loc := data.FloorMap.FindLocation(func(l types.Location) bool { return l.CID == channelId.String() })
-
-			if loc == nil {
-				event.CreateMessage(MessageContent("Nie rozponaje tego kanału...", true))
-				return
-			}
+			loc := playerChar.Meta.Location
 
 			storesInLocation := make([]*types.NPCStore, 0)
 
 			for _, store := range data.Shops {
-				if loc == store.Location {
+				if loc != nil && store.Location != nil && loc.Floor == store.Location.Floor && loc.Name == store.Location.Name {
 					storesInLocation = append(storesInLocation, store)
 				}
 			}
@@ -774,7 +832,7 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 				return
 			}
 
-			messageBuilder := discord.NewMessageCreateBuilder()
+			messageBuilder := discord.NewMessageCreate()
 
 			for i := range (len(storesInLocation) / 5) + 1 {
 				var stores []*types.NPCStore
@@ -795,66 +853,10 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 					continue
 				}
 
-				messageBuilder.AddActionRow(buttonArray...)
+				messageBuilder = messageBuilder.AddActionRow(buttonArray...)
 			}
 
-			event.CreateMessage(messageBuilder.Build())
-		}
-	case "turniej":
-		switch *interactionData.SubCommandName {
-		case "stwórz":
-			if !isAdmin(member) {
-				event.CreateMessage(MessageContent("Nie masz uprawnień do tej komendy", true))
-				return
-			}
-
-			maxCount, isMaxCountPresent := interactionData.OptInt("max")
-
-			if !isMaxCountPresent {
-				maxCount = -1
-			}
-
-			tournament := tournament.Tournament{
-				Uuid:         uuid.New(),
-				Name:         interactionData.String("nazwa"),
-				MaxPlayers:   maxCount,
-				Participants: make([]uuid.UUID, 0),
-			}
-
-			World.RegisterTournament(tournament)
-
-			event.CreateMessage(MessageContent("Turniej stworzony", true))
-			return
-
-		case "rozpocznij":
-			if !isAdmin(member) {
-				event.CreateMessage(MessageContent("Nie masz uprawnień do tej komendy", true))
-				return
-			}
-
-			tournamentName := interactionData.String("nazwa")
-
-			var actualTournament *tournament.Tournament
-
-			for _, t := range World.Tournaments {
-				if t.Name == tournamentName {
-					actualTournament = t
-					break
-				}
-			}
-
-			if actualTournament == nil {
-				event.CreateMessage(MessageContent("Nie znaleziono turnieju", true))
-				return
-			}
-
-			if err := World.StartTournament(actualTournament.Uuid); err != nil {
-				event.CreateMessage(MessageContent("Napotkano błąd podczas rozpozczynania turnieju", true))
-				return
-			}
-
-			event.CreateMessage(MessageContent("Rozpoczynam turniej", true))
-			return
+			event.CreateMessage(messageBuilder)
 		}
 	}
 }

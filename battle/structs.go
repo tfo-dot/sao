@@ -5,8 +5,8 @@ import (
 	"sao/data"
 	"sao/types"
 	"sao/utils"
+	"strings"
 
-	"github.com/disgoorg/disgo/discord"
 	"github.com/google/uuid"
 )
 
@@ -20,7 +20,7 @@ type Fight struct {
 	ExpireMap       map[uuid.UUID]int
 	SummonMap       map[uuid.UUID]SummonEntityMeta
 	ExternalChannel chan FightEvent
-	DiscordChannel  chan types.DiscordEvent
+	MessageChannel  chan types.OutbundMessage
 	Location        *types.Location
 	Meta            *FightMeta
 	PlayerActions   chan types.Action
@@ -98,15 +98,7 @@ func (f *Fight) TriggerEvent(source types.Entity, target types.Entity, event typ
 }
 
 func (f *Fight) GetChannelId() string {
-	if f.Meta.ThreadId != "" {
-		return f.Meta.ThreadId
-	}
-
-	if f.Meta.Tournament != nil {
-		return f.Meta.Tournament.Location
-	}
-
-	return f.Location.CID
+	return f.Meta.ThreadId
 }
 
 func (f *Fight) GetEnemiesFor(uuid uuid.UUID) []types.Entity {
@@ -154,11 +146,10 @@ func (f *Fight) HandleAction(act types.Action) {
 			entity.(types.PlayerEntity).SetDefendingState(true)
 
 			f.SendMessage(f.GetChannelId(),
-				discord.MessageCreate{
-					Embeds: []discord.Embed{{
+				types.Message{
+					Embeds: []types.Embed{{
 						Title:       "Defensywa!",
 						Description: fmt.Sprintf("%s przygotowuje się na nadchodzący atak!", entity.GetName()),
-						Color:       0x00ff00,
 					}},
 				},
 				false,
@@ -319,7 +310,7 @@ func (f *Fight) HandleActionSkill(act types.Action) {
 	if sourceEntity.GetCurrentMana() < skillCost {
 		f.SendMessage(
 			f.GetChannelId(),
-			discord.NewMessageCreateBuilder().SetContent("Nie masz many na użycie tej umiejętności").Build(),
+			types.Message{Content: "Nie masz many na użycie tej umiejętności"},
 			false,
 		)
 
@@ -329,7 +320,7 @@ func (f *Fight) HandleActionSkill(act types.Action) {
 	if trigger.Type != types.TRIGGER_ACTIVE {
 		f.SendMessage(
 			f.GetChannelId(),
-			discord.NewMessageCreateBuilder().SetContent("Nie można użyć tej umiejętności").Build(),
+			types.Message{Content: "Nie można użyć tej umiejętności"},
 			false,
 		)
 
@@ -365,11 +356,10 @@ func (f *Fight) HandleActionSkill(act types.Action) {
 
 	f.SendMessage(
 		f.GetChannelId(),
-		discord.MessageCreate{
-			Embeds: []discord.Embed{{
+		types.Message{
+			Embeds: []types.Embed{{
 				Title:       "Skill!",
 				Description: fmt.Sprintf("%s użył `%s`!", sourceEntity.GetName(), skill.GetName()),
-				Color:       0x00ff00,
 			}},
 		},
 		false,
@@ -490,7 +480,7 @@ func (f *Fight) HandleActionCounter(act types.Action) {
 }
 
 func (f *Fight) TriggerAttackEffect(dodged bool, damage map[types.DamageType]int, rawDamage []types.Damage, embedMeta AttackEmbedMeta, meta AttackMeta) {
-	tempEmbed := discord.NewEmbedBuilder().SetTitle(embedMeta.Title)
+	tempEmbed := types.Embed{Title: embedMeta.Title}
 
 	if !dodged {
 		dmgSum := damage[0] + damage[1] + damage[2]
@@ -503,10 +493,14 @@ func (f *Fight) TriggerAttackEffect(dodged bool, damage map[types.DamageType]int
 
 		f.TriggerVampEvent(meta.Source, vampType, dmgSum, tempEmbed)
 
-		tempEmbed.
-			SetFooterTextf(embedMeta.TextIfHit+"%s ma teraz %d HP", meta.Source.GetName(), meta.Target.GetName(), meta.Target.GetName(), meta.Target.GetCurrentHP()).
-			SetDescriptionf("Zadano łącznie %d obrażeń", dmgSum).SetColor(0x00ff00).
-			AddField("Obrażenia", DamageSummary(rawDamage), false)
+		tempEmbed.Footer = fmt.Sprintf(embedMeta.TextIfHit+"%s ma teraz %d HP", meta.Source.GetName(), meta.Target.GetName(), meta.Target.GetName(), meta.Target.GetCurrentHP())
+		tempEmbed.Description = fmt.Sprintf("Zadano łącznie %d obrażeń", dmgSum)
+
+		tempEmbed.Fields = append(tempEmbed.Fields, types.Field{
+			Title:       "Obrażenia",
+			Description: DamageSummary(rawDamage),
+			Inline:      false,
+		})
 
 		if meta.EventHitAfterSource != types.TRIGGER_NONE {
 			f.TriggerEvent(meta.Source, meta.Target, meta.EventHitAfterSource, nil)
@@ -526,15 +520,15 @@ func (f *Fight) TriggerAttackEffect(dodged bool, damage map[types.DamageType]int
 			f.TriggerEvent(meta.Target, meta.Source, meta.EventMissAfterTarget, nil)
 		}
 
-		tempEmbed.SetDescriptionf(embedMeta.TextIfMiss, meta.Source.GetName(), meta.Target.GetName()).SetColor(0xff0000)
+		tempEmbed.Description = fmt.Sprintf(embedMeta.TextIfMiss, meta.Source.GetName(), meta.Target.GetName())
 	}
 
-	tempEmbed.AddFields(embedMeta.AdditionalFields...)
+	tempEmbed.Fields = append(tempEmbed.Fields, embedMeta.AdditionalFields...)
 
 	f.SendMessage(
 		f.GetChannelId(),
-		discord.MessageCreate{
-			Embeds: []discord.Embed{tempEmbed.Build()},
+		types.Message{
+			Embeds: []types.Embed{tempEmbed},
 		},
 		false,
 	)
@@ -546,7 +540,7 @@ type AttackEmbedMeta struct {
 	TextIfHit string
 	/*source <action> target.*/
 	TextIfMiss       string
-	AdditionalFields []discord.EmbedField
+	AdditionalFields []types.Field
 }
 
 type AttackMeta struct {
@@ -560,7 +554,7 @@ type AttackMeta struct {
 	EventHitAfterTarget  types.SkillTrigger
 }
 
-func (f *Fight) TriggerVampEvent(source types.Entity, vampType types.Stat, dmg int, embed *discord.EmbedBuilder) {
+func (f *Fight) TriggerVampEvent(source types.Entity, vampType types.Stat, dmg int, embed types.Embed) {
 	vampValue := source.GetStat(vampType)
 
 	if vampValue <= 0 {
@@ -577,9 +571,7 @@ func (f *Fight) TriggerVampEvent(source types.Entity, vampType types.Stat, dmg i
 		value,
 	)
 
-	if embed != nil {
-		embed.AddField("Wampiryzm!", fmt.Sprintf("%s dodatkowo wyleczył się o %d", source.GetName(), value), false)
-	}
+	embed.Fields = append(embed.Fields, types.Field{Title: "Wampiryzm!", Description: fmt.Sprintf("%s dodatkowo wyleczył się o %d", source.GetName(), value), Inline: false})
 }
 
 // Target as in target of the damage
@@ -610,7 +602,7 @@ func (f *Fight) TriggerCounter(source, target types.Entity) {
 }
 
 func DamageSummary(dmgList []types.Damage) string {
-	dmgText := ""
+	var dmgText strings.Builder
 
 	for _, dmg := range dmgList {
 		if dmg.Value == 0 {
@@ -627,13 +619,13 @@ func DamageSummary(dmgList []types.Damage) string {
 		}
 
 		if dmg.IsPercent {
-			dmgText += fmt.Sprintf("- %d%% obrażeń %s\n", dmg.Value, dmgType)
+			dmgText.WriteString(fmt.Sprintf("- %d%% obrażeń %s\n", dmg.Value, dmgType))
 		} else {
-			dmgText += fmt.Sprintf("- %d obrażeń %s\n", dmg.Value, dmgType)
+			dmgText.WriteString(fmt.Sprintf("- %d obrażeń %s\n", dmg.Value, dmgType))
 		}
 	}
 
-	return dmgText
+	return dmgText.String()
 }
 
 func (f *Fight) HandleActionItem(act types.Action) {
@@ -660,7 +652,7 @@ func (f *Fight) HandleActionItem(act types.Action) {
 
 	f.SendMessage(
 		f.GetChannelId(),
-		discord.MessageCreate{Embeds: []discord.Embed{{
+		types.Message{Embeds: []types.Embed{{
 			Title:       "Przedmiot!",
 			Description: fmt.Sprintf("%s użył %s!\nEfekt: %s", sourceEntity.GetName(), item.Name, item.Description),
 		}}},
@@ -675,10 +667,9 @@ func (f *Fight) HandleActionRun(act types.Action) {
 	if utils.RandomNumber(0, 100) < entity.GetStat(types.STAT_AGL) {
 		f.SendMessage(
 			f.GetChannelId(),
-			discord.MessageCreate{Embeds: []discord.Embed{{
+			types.Message{Embeds: []types.Embed{{
 				Title:       "Ucieczka!",
 				Description: fmt.Sprintf("%s próbował uciec i mu się to nie udało", entity.GetName()),
-				Color:       0xff0000,
 			}}},
 			false,
 		)
@@ -702,10 +693,9 @@ func (f *Fight) HandleActionRun(act types.Action) {
 
 	f.SendMessage(
 		f.GetChannelId(),
-		discord.MessageCreate{Embeds: []discord.Embed{{
+		types.Message{Embeds: []types.Embed{{
 			Title:       "Ucieczka!",
 			Description: fmt.Sprintf("%s próbował uciec i mu się to udało", entity.GetName()),
-			Color:       0x00ff00,
 		}}},
 		false,
 	)
@@ -721,10 +711,9 @@ func (f *Fight) HandleActionSummon(act types.Action) {
 
 	f.SendMessage(
 		f.GetChannelId(),
-		discord.MessageCreate{Embeds: []discord.Embed{{
+		types.Message{Embeds: []types.Embed{{
 			Title:       "Przywołanie!",
 			Description: fmt.Sprintf("%s przywołał %s", sourceEntity.Entity.GetName(), actionMeta.Entity.GetName()),
-			Color:       0x00ff00,
 		}}},
 		false,
 	)
@@ -825,7 +814,7 @@ func (f *Fight) RequestAction(uid uuid.UUID) {
 
 		f.SendMessage(
 			f.GetChannelId(),
-			discord.MessageCreate{Embeds: []discord.Embed{{
+			types.Message{Embeds: []types.Embed{{
 				Title:       "Efekt!",
 				Description: fmt.Sprintf("%s jest ogłuszony, pomijamy!", record.Entity.GetName()),
 			}}},
@@ -857,9 +846,12 @@ func (f *Fight) Run() {
 	f.ExternalChannel <- FightEndMsg{}
 }
 
-func (f *Fight) SendMessage(channelId string, content discord.MessageCreate, dm bool) {
-	f.DiscordChannel <- types.DiscordSendMsg{
-		Data: types.DiscordMessageStruct{ChannelID: channelId, MessageContent: content, DM: dm},
+func (f *Fight) SendMessage(channelId string, content types.Message, dm bool) {
+	f.MessageChannel <- types.OutbundMessage{
+		ChannelId: channelId,
+		Message:   content,
+		DM:        dm,
+		Platform:  f.Meta.Platform,
 	}
 }
 

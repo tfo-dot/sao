@@ -8,7 +8,6 @@ A high-performance, event-driven RPG world simulation built in Go, designed for 
 *   **Event-Driven Combat System:** Features a non-blocking combat loop using Go channels. It supports complex mechanics like speed-based turn order (Speed Gauge), status effects (Stun, Taunt, Vampirism), and reactive triggers (Counter-attacks).
 *   **Concurrent World Clock:** A centralized clock manages player regeneration, status expirations, and automated backups every 15 minutes to prevent data loss.
 *   **Dynamic Stat Engine:** Implements a sophisticated stat calculation system that handles base stats, level-based scaling, item modifiers, and party-role buffs (DPS/Tank/Support) in real-time.
-*   **Automated Tournaments:** A built-in tournament manager that handles registration, bracket generation (including "lucky player" byes), and automated match orchestration.
 
 ## Tech Stack
 
@@ -27,7 +26,7 @@ A high-performance, event-driven RPG world simulation built in Go, designed for 
 ## Project Structure
 
 - `/battle`: Core combat state machine and event handlers.
-- `/world`: Global state management, including players, parties, and tournaments.
+- `/world`: Global state management, including players, parties.
 - `/game`: The "Data" layer—contains the `.pts` scripts for game content.
 - `/player`: Inventory, skill-tree logic, and stat derivation.
 - `/discord`: The UI/UX layer using Discord buttons, select menus, and modals.

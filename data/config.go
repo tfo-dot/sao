@@ -11,10 +11,9 @@ type AppConfig struct {
 	Token            string
 	Owner            string
 	BackupLocation   string
-	GuildID          string
-	RoleID           string
 	GameDataLocation string
 	Emote            string
+	//Should be changed to remove the use for log channel
 	LogChannelID     string
 }
 

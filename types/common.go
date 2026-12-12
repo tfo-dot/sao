@@ -265,3 +265,10 @@ type NPCStore struct {
 	Location *Location
 	Stock    []*WithCount[uuid.UUID]
 }
+
+type UserPlatform int
+
+const (
+	PlatformDiscord = iota
+	PlatformTelegram
+)

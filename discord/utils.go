@@ -4,17 +4,38 @@ import "github.com/disgoorg/disgo/discord"
 
 var DISCORD_COMMANDS = []discord.ApplicationCommandCreate{
 	discord.SlashCommandCreate{
+		Name:        "pomoc",
+		Description: "Pokaż listę komend i jak zacząć",
+	},
+	discord.SlashCommandCreate{
+		Name:        "mapa",
+		Description: "Pokaż dostępne piętra i lokacje",
+	},
+	discord.SlashCommandCreate{
+		Name:        "travel",
+		Description: "Podróżuj do wybranej lokacji",
+		Options: []discord.ApplicationCommandOption{
+			discord.ApplicationCommandOptionString{
+				Name:         "piętro",
+				Description:  "Piętro docelowe",
+				Required:     true,
+				Autocomplete: true,
+			},
+			discord.ApplicationCommandOptionString{
+				Name:         "lokacja",
+				Description:  "Lokacja docelowa",
+				Required:     true,
+				Autocomplete: true,
+			},
+		},
+	},
+	discord.SlashCommandCreate{
 		Name:        "create",
 		Description: "Stwórz postać",
 		Options: []discord.ApplicationCommandOption{
 			discord.ApplicationCommandOptionString{
 				Name:        "nazwa",
 				Description: "Nazwa postaci",
-				Required:    true,
-			},
-			discord.ApplicationCommandOptionUser{
-				Name:        "gracz",
-				Description: "Gracz",
 				Required:    true,
 			},
 		},
@@ -165,51 +186,14 @@ var DISCORD_COMMANDS = []discord.ApplicationCommandCreate{
 			},
 		},
 	},
-	discord.SlashCommandCreate{
-		Name:        "turniej",
-		Description: "Zarządzaj turniejami",
-		Options: []discord.ApplicationCommandOption{
-			discord.ApplicationCommandOptionSubCommand{
-				Name:        "stwórz",
-				Description: "Stwórz turniej",
-				Options: []discord.ApplicationCommandOption{
-					discord.ApplicationCommandOptionString{
-						Name:        "nazwa",
-						Description: "Nazwa turnieju",
-						Required:    true,
-					},
-					discord.ApplicationCommandOptionInt{
-						Name:        "max",
-						Description: "Maksymalna ilość graczy",
-					},
-				},
-			},
-			discord.ApplicationCommandOptionSubCommand{
-				Name:        "rozpocznij",
-				Description: "Rozpocznij turniej",
-				Options: []discord.ApplicationCommandOption{
-					discord.ApplicationCommandOptionString{
-						Name:         "nazwa",
-						Description:  "Nazwa turnieju",
-						Required:     true,
-						Autocomplete: true,
-					},
-				},
-			},
-		},
-	},
-}
-
-func isAdmin(member *discord.ResolvedMember) bool {
-	return member.Permissions.Has(discord.PermissionAdministrator)
 }
 
 func MessageContent(content string, ephemeral bool) discord.MessageCreate {
-	return discord.NewMessageCreateBuilder().SetContent(content).SetEphemeral(ephemeral).Build()
+	return discord.NewMessageCreate().WithContent(content).WithEphemeral(ephemeral)
 }
 
 func MessageEmbed(embeds ...discord.Embed) discord.MessageCreate {
-	return discord.NewMessageCreateBuilder().SetEmbeds(embeds...).Build()
+	return discord.NewMessageCreate().AddEmbeds(embeds...)
 }
 
 type LevelField struct {

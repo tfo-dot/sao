@@ -6,8 +6,9 @@ type Location struct {
 	CityPart bool
 	TP       bool
 	Enemies  []EnemyMeta `parts:"Enemies,ignoreEmpty"`
-	Flags    []string `parts:"Flags,ignoreEmpty"`
+	Flags    []string    `parts:"Flags,ignoreEmpty"`
 	Unlocked bool
+	Floor    string
 }
 
 type EnemyMeta struct {
@@ -21,7 +22,7 @@ type Floor struct {
 	CID              string
 	Default          string
 	Locations        []Location `parts:"Locations,ignoreEmpty"`
-	Flags            []string `parts:"Flags,ignoreEmpty"`
+	Flags            []string   `parts:"Flags,ignoreEmpty"`
 	Unlocked         bool
 	CountsAsUnlocked bool
 }

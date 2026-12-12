@@ -41,8 +41,8 @@ func GetFloors() Floors {
 			panic(err)
 		}
 
-		vm, err := parts.GetVMWithSource(string(code))
-
+		vm, err := parts.GetVMWithSource(string(code), "./")
+		
 		if err != nil {
 			panic(err)
 		}
@@ -87,6 +87,7 @@ func GetFloors() Floors {
 				CityPart: locData["RTCityPart"].(bool),
 				TP:       locData["RTTP"].(bool),
 				Unlocked: locData["RTUnlocked"].(bool),
+				Floor: floorInfo.Name,
 				Enemies:  mobs,
 			})
 		}

@@ -2,7 +2,6 @@ package world
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"sao/battle"
@@ -10,49 +9,33 @@ import (
 	"sao/data"
 	"sao/player"
 	"sao/types"
-	"sao/utils"
 	"sao/world/party"
-	"sao/world/tournament"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/disgoorg/disgo"
-	"github.com/disgoorg/disgo/discord"
-	"github.com/disgoorg/disgo/events"
-	"github.com/disgoorg/snowflake/v2"
 	"github.com/google/uuid"
-	"slices"
 )
+
+type ChoiceCallback func(value string) (types.Message, func())
 
 type World struct {
 	Players        map[uuid.UUID]*player.Player
-	Tournaments    map[uuid.UUID]*tournament.Tournament
 	Fights         map[uuid.UUID]*battle.Fight
 	Parties        map[uuid.UUID]*party.Party
-	DiscordChannel chan types.DiscordEvent
+	Choices        map[string]ChoiceCallback
+	MessageChannel chan types.OutbundMessage
 }
 
 func CreateWorld() World {
 	return World{
 		make(map[uuid.UUID]*player.Player),
-		make(map[uuid.UUID]*tournament.Tournament),
 		make(map[uuid.UUID]*battle.Fight),
 		make(map[uuid.UUID]*party.Party),
-		make(chan types.DiscordEvent, 10),
-	}
-}
-
-func (w *World) SendMessage(channelId string, content discord.MessageCreate, dm bool) {
-	w.DiscordChannel <- types.DiscordSendMsg{
-		Data: types.DiscordMessageStruct{ChannelID: channelId, MessageContent: content, DM: dm},
-	}
-}
-
-func (w *World) RequestChoice(choiceId string, choose func(cic *events.ComponentInteractionCreate)) {
-	w.DiscordChannel <- types.DiscordChoiceMsg{
-		Data: types.DiscordChoice{Id: choiceId, Select: choose},
+		make(map[string]ChoiceCallback),
+		make(chan types.OutbundMessage, 50),
 	}
 }
 
@@ -79,178 +62,146 @@ func (w *World) PlayerFight(pUuid uuid.UUID, location *types.Location, threadId 
 
 	fight := battle.Fight{
 		Entities:       entityMap,
-		DiscordChannel: w.DiscordChannel,
+		MessageChannel: w.MessageChannel,
 		Location:       location,
-		Meta:           &battle.FightMeta{ThreadId: threadId},
+		Meta:           &battle.FightMeta{ThreadId: threadId, Platform: types.PlatformDiscord},
 	}
 
 	fight.Init()
 
 	fightUUID := w.RegisterFight(&fight)
 
-	mentionString := ""
+	var mentionString strings.Builder
 
 	for _, entity := range fight.Entities {
 		if entity.Entity.GetFlags()&types.ENTITY_AUTO == 0 {
-			mentionString += fmt.Sprintf("<@%v>, ", entity.Entity.(*player.Player).Meta.UserID)
+			mentionString.WriteString(fmt.Sprintf("%v, ", entity.Entity.(*player.Player).FormatMention(types.PlatformDiscord)))
 		}
 	}
 
-	w.SendMessage(fight.GetChannelId(), discord.MessageCreate{Content: mentionString[:len(mentionString)-2]}, false)
+	w.MessageChannel <- types.OutbundMessage{
+		Platform: types.PlatformDiscord,
+		Message: types.Message{
+			Content: mentionString.String()[:len(mentionString.String())-2],
+		},
+		DM:        false,
+		ChannelId: fight.GetChannelId(),
+	}
 
 	playerObj.Meta.FightInstance = &fightUUID
 
 	go w.ListenForFight(fightUUID)
 }
 
-func (w *World) PlayerSearch(pUuid uuid.UUID, threadId string, event *events.ApplicationCommandInteractionCreate) {
+func (w *World) PlayerSearch(pUuid uuid.UUID, threadId string) (*types.Message, func()) {
 	player := w.Players[pUuid]
-
-	cid := event.Channel().ID()
-
-	location := data.FloorMap.FindLocation(func(l types.Location) bool { return l.CID == cid.String() })
+	location := player.Meta.Location
 
 	if player.Meta.FightInstance != nil || location == nil || len(location.Enemies) == 0 {
-		return
+		return nil, nil
 	}
 
 	if len(location.Enemies) == 1 {
 		enemy := location.Enemies[0]
 
 		if enemy.MinNum == enemy.MaxNum {
-			go w.PlayerFight(pUuid, location, threadId, enemy.Enemy, enemy.MinNum)
-
-			return
+			return &types.Message{Content: "Szukanie..."}, func() {
+				w.PlayerFight(pUuid, location, threadId, enemy.Enemy, enemy.MinNum)
+			}
 		}
 
 		selectMenuUuid := uuid.New().String()
-
-		options := make([]discord.StringSelectMenuOption, 0)
+		options := make([]types.SelectOption, 0, enemy.MaxNum-enemy.MinNum+1)
 
 		for i := enemy.MinNum; i <= enemy.MaxNum; i++ {
-			options = append(options, discord.NewStringSelectMenuOption(strconv.Itoa(i), strconv.Itoa(i)))
+			val := strconv.Itoa(i)
+			options = append(options, types.SelectOption{Label: val, Value: val})
 		}
 
-		event.CreateMessage(discord.
-			NewMessageCreateBuilder().
-			AddActionRow(discord.
-				NewStringSelectMenu("chc/"+selectMenuUuid, "Wybierz ilość przeciwników").
-				WithMaxValues(1).
-				AddOptions(options...),
-			).
-			Build(),
-		)
-
-		w.RequestChoice(selectMenuUuid, func(cic *events.ComponentInteractionCreate) {
-			choiceRaw := cic.StringSelectMenuInteractionData().Values[0]
-
+		w.Choices[selectMenuUuid] = func(choiceRaw string) (types.Message, func()) {
 			choice, _ := strconv.Atoi(choiceRaw)
 
-			cic.UpdateMessage(discord.
-				NewMessageUpdateBuilder().
-				ClearContainerComponents().
-				SetContent("Wybrano " + choiceRaw + " przeciwników!").
-				Build(),
-			)
+			return types.Message{Content: "Wybrano " + choiceRaw + " przeciwników!"}, func() {
+				w.PlayerFight(pUuid, location, threadId, enemy.Enemy, choice)
+			}
+		}
 
-			go w.PlayerFight(pUuid, location, threadId, enemy.Enemy, choice)
-		})
-
-		return
+		return &types.Message{
+			Selects: []types.SelectMenu{{
+				CustomId:    "chc/" + selectMenuUuid,
+				Placeholder: "Wybierz ilość przeciwników",
+				Options:     options,
+				MaxValues:   1,
+			}},
+		}, nil
 	}
 
 	selectMenuUuid := uuid.New().String()
-
-	options := make([]discord.StringSelectMenuOption, 0)
+	options := make([]types.SelectOption, 0, len(location.Enemies))
 
 	for idx, enemy := range location.Enemies {
-		options = append(options, discord.NewStringSelectMenuOption(enemy.Enemy, strconv.Itoa(idx)))
+		options = append(options, types.SelectOption{
+			Label: enemy.Enemy,
+			Value: strconv.Itoa(idx),
+		})
 	}
 
-	event.CreateMessage(discord.
-		NewMessageCreateBuilder().
-		AddActionRow(discord.
-			NewStringSelectMenu("chc/"+selectMenuUuid, "Wybierz typ przeciwnika").
-			WithMaxValues(1).
-			AddOptions(options...),
-		).
-		Build(),
-	)
-
-	w.RequestChoice(selectMenuUuid, func(cic *events.ComponentInteractionCreate) {
-		choiceRaw := cic.StringSelectMenuInteractionData().Values[0]
-
+	w.Choices[selectMenuUuid] = func(choiceRaw string) (types.Message, func()) {
 		choice, _ := strconv.Atoi(choiceRaw)
-
 		enemy := location.Enemies[choice]
 
 		if enemy.MinNum == enemy.MaxNum {
-			cic.UpdateMessage(discord.
-				NewMessageUpdateBuilder().
-				ClearContainerComponents().
-				SetContent("Wybrano przeciwnika - " + mobs.Mobs[location.Enemies[choice].Enemy].Name).
-				Build(),
-			)
-
-			go w.PlayerFight(pUuid, location, threadId, enemy.Enemy, enemy.MinNum)
-
-			return
+			return types.Message{Content: "Wybrano przeciwnika - " + mobs.Mobs[enemy.Enemy].Name}, func() {
+				w.PlayerFight(pUuid, location, threadId, enemy.Enemy, enemy.MinNum)
+			}
 		}
 
-		selectMenuUuid := uuid.New().String()
-
+		selectMenuUuidDeep := uuid.New().String()
 		enemyCount := enemy.MaxNum - enemy.MinNum
-
-		options := make([]discord.StringSelectMenuOption, enemyCount)
+		options := make([]types.SelectOption, enemyCount+1)
 
 		for i := range enemyCount + 1 {
-			options[i] = discord.NewStringSelectMenuOption(
-				strconv.Itoa(i+enemy.MinNum), strconv.Itoa(i+enemy.MinNum),
-			)
+			val := strconv.Itoa(i + enemy.MinNum)
+			options[i] = types.SelectOption{
+				Label: val,
+				Value: val,
+			}
 		}
 
-		cic.UpdateMessage(discord.
-			NewMessageUpdateBuilder().
-			SetContent("Wybierz ilość przeciwników!").
-			AddActionRow(discord.
-				NewStringSelectMenu("chc/"+selectMenuUuid, "Wybierz ilość przeciwników").
-				WithMaxValues(1).
-				AddOptions(options...),
-			).
-			Build(),
-		)
+		w.Choices[selectMenuUuidDeep] = func(raw string) (types.Message, func()) {
+			count, _ := strconv.Atoi(raw)
 
-		w.RequestChoice(selectMenuUuid, func(cic *events.ComponentInteractionCreate) {
-			choiceRaw := cic.StringSelectMenuInteractionData().Values[0]
+			return types.Message{Content: "Wybrano " + raw + " przeciwników!"}, func() {
+				w.PlayerFight(pUuid, location, threadId, enemy.Enemy, count)
+			}
+		}
 
-			choice, _ := strconv.Atoi(choiceRaw)
+		return types.Message{
+			Content: "Wybierz ilość przeciwników!",
+			Selects: []types.SelectMenu{{
+				CustomId:    "chc/" + selectMenuUuidDeep,
+				Placeholder: "Wybierz ilość przeciwników",
+				Options:     options,
+				MaxValues:   1,
+			}},
+		}, nil
+	}
 
-			cic.UpdateMessage(discord.
-				NewMessageUpdateBuilder().
-				ClearContainerComponents().
-				SetContent("Wybrano " + choiceRaw + " przeciwników!").
-				Build(),
-			)
-
-			go w.PlayerFight(pUuid, location, threadId, enemy.Enemy, choice)
-		})
-	})
+	return &types.Message{
+		Selects: []types.SelectMenu{{
+			CustomId:    "chc/" + selectMenuUuid,
+			Placeholder: "Wybierz typ przeciwnika",
+			Options:     options,
+			MaxValues:   1,
+		}},
+	}, nil
 }
 
 func (w *World) RevivePlayer(p *player.Player) {
 	p.Stats.HP = p.GetStat(types.STAT_HP)
 	p.Stats.CurrentMana = p.GetStat(types.STAT_MANA)
 
-	w.SendMessage(
-		data.Config.LogChannelID,
-		discord.MessageCreate{
-			Embeds: []discord.Embed{{
-				Title:       "Wskrzeszenie!",
-				Description: fmt.Sprintf("%s zostaje wskrzeszony...", p.GetName()),
-			}},
-		},
-		false,
-	)
+	fmt.Printf("%s zostaje wskrzeszony...\n", p.GetName())
 }
 
 func (w *World) TickPlayer(p *player.Player) {
@@ -274,38 +225,18 @@ func (w *World) TickPlayer(p *player.Player) {
 		if p.Meta.WaitToHeal && p.GetCurrentHP() >= p.GetStat(types.STAT_HP) {
 			p.Meta.WaitToHeal = false
 
-			client, err := disgo.New(data.Config.Token)
-
-			if err != nil {
-				w.SendMessage(
-					data.Config.LogChannelID,
-					discord.MessageCreate{Content: "Nie można wysłać wiadomości do gracza (HP Heal)"},
-					false,
-				)
+			targetID := p.Meta.Account.DiscordId
+			if p.Meta.Account.LastPlatform == types.PlatformTelegram {
+				targetID = p.Meta.Account.TelegramId
 			}
 
-			ch, err := client.Rest().CreateDMChannel(snowflake.MustParse(p.Meta.UserID))
-
-			if err != nil {
-				w.SendMessage(
-					data.Config.LogChannelID,
-					discord.NewMessageCreateBuilder().
-						SetContent("Nie można wysłać wiadomości do gracza (HP Heal)").
-						Build(),
-					false,
-				)
-			}
-
-			_, err = client.Rest().CreateMessage(
-				ch.ID(), discord.MessageCreate{Content: "Twoja postać ma już 100% HP, baw się dobrze!"},
-			)
-
-			if err != nil {
-				w.SendMessage(
-					data.Config.LogChannelID,
-					discord.MessageCreate{Content: "Nie można wysłać wiadomości do gracza (HP Heal)"},
-					false,
-				)
+			if targetID != "" {
+				w.MessageChannel <- types.OutbundMessage{
+					Platform:  p.Meta.Account.LastPlatform,
+					ChannelId: targetID,
+					DM:        true,
+					Message:   types.Message{Content: "Twoja postać ma już 100% HP, baw się dobrze!"},
+				}
 			}
 		}
 	}
@@ -360,18 +291,18 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 		case battle.MSG_FIGHT_END:
 
 			if eventData.GetData().(bool) {
-				w.SendMessage(
-					channelId,
-					discord.MessageCreate{
-						Embeds: []discord.Embed{discord.
-							NewEmbedBuilder().
-							SetTitle("Koniec walki!").
-							SetDescriptionf("Wszyscy gracze uciekli z walki!").
-							Build(),
+				w.MessageChannel <- types.OutbundMessage{
+					Platform: types.PlatformDiscord,
+					Message: types.Message{
+						Embeds: []types.Embed{
+							{
+								Title:       "Koniec walki!",
+								Description: "Wszyscy gracze uciekli z walki!",
+							},
 						},
 					},
-					false,
-				)
+					ChannelId: channelId,
+				}
 
 				w.DeregisterFight(fightUuid)
 
@@ -393,22 +324,24 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 			if allAuto {
 				w.DeregisterFight(fightUuid)
 
-				wonSideText := ""
+				var wonSideText strings.Builder
 
 				for _, entity := range wonEntities {
-					wonSideText += fmt.Sprintf("%v\n", entity.GetName())
+					wonSideText.WriteString(fmt.Sprintf("%v\n", entity.GetName()))
 				}
 
-				w.SendMessage(
-					channelId,
-					discord.MessageCreate{Embeds: []discord.Embed{discord.
-						NewEmbedBuilder().
-						SetTitle("Koniec walki!").
-						SetDescriptionf("Wygrali:\n" + wonSideText[:len(wonSideText)-1]).
-						Build(),
-					}},
-					false,
-				)
+				w.MessageChannel <- types.OutbundMessage{
+					Platform:  types.PlatformDiscord,
+					ChannelId: channelId,
+					Message: types.Message{
+						Embeds: []types.Embed{
+							{
+								Title:       "Koniec walki!",
+								Description: fmt.Sprintf("%s", "Wygrali:\n"+wonSideText.String()[:len(wonSideText.String())-1]),
+							},
+						},
+					},
+				}
 
 				break
 			}
@@ -426,85 +359,102 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 				enemies = append(enemies, entity.Entity)
 			}
 
-			if fight.Meta.Tournament == nil {
-				overallXp := 0
-				overallGold := 0
+			overallXp := 0
+			overallGold := 0
+			unlockFloors := make([]string, 0)
 
-				for _, entity := range fight.Entities {
-					if entity.Side == wonSideIDX {
-						continue
-					}
-
-					lootList := entity.Entity.GetLoot()
-
-					for _, loot := range lootList {
-						switch loot.Type {
-						case types.LOOT_EXP:
-							overallXp += loot.Count
-						case types.LOOT_GOLD:
-							overallGold += loot.Count
-						}
-					}
+			for _, entity := range fight.Entities {
+				if entity.Side == wonSideIDX {
+					continue
 				}
 
-				var partyInfo *player.PartialParty
+				if mob, ok := entity.Entity.(*mobs.MobEntity); ok && mob.UnlocksFloor != "" {
+					unlockFloors = append(unlockFloors, mob.UnlocksFloor)
+				}
 
+				lootList := entity.Entity.GetLoot()
+
+				for _, loot := range lootList {
+					switch loot.Type {
+					case types.LOOT_EXP:
+						overallXp += loot.Count
+					case types.LOOT_GOLD:
+						overallGold += loot.Count
+					}
+				}
+			}
+
+			var partyInfo *player.PartialParty
+
+			for _, entity := range wonEntities {
+				if entity.GetFlags()&types.ENTITY_AUTO != 0 {
+					continue
+				}
+
+				partyInfo = entity.(*player.Player).Meta.Party
+				break
+			}
+
+			newlyUnlocked := make([]string, 0)
+
+			if partyInfo != nil {
+				partyData := w.Parties[partyInfo.UUID]
+
+				for _, member := range partyData.Players {
+					player := w.Players[member.PlayerUuid]
+
+					for _, floorName := range unlockFloors {
+						if player.Meta.UnlockFloor(floorName) && !slices.Contains(newlyUnlocked, floorName) {
+							newlyUnlocked = append(newlyUnlocked, floorName)
+						}
+					}
+
+					player.AddEXP(overallXp / len(partyData.Players))
+
+					if _, ok := xpMap[member.PlayerUuid]; !ok {
+						xpMap[member.PlayerUuid] = overallXp / len(partyData.Players)
+					} else {
+						xpMap[member.PlayerUuid] += overallXp / len(partyData.Players)
+					}
+
+					player.AddGold(overallGold / len(partyData.Players))
+
+					if _, ok := goldMap[member.PlayerUuid]; !ok {
+						goldMap[member.PlayerUuid] = overallGold / len(partyData.Players)
+					} else {
+						goldMap[member.PlayerUuid] += overallGold / len(partyData.Players)
+					}
+				}
+			} else {
 				for _, entity := range wonEntities {
+					entityUuid := entity.GetUUID()
+
 					if entity.GetFlags()&types.ENTITY_AUTO != 0 {
 						continue
 					}
 
-					partyInfo = entity.(*player.Player).Meta.Party
-					break
-				}
+					player := w.Players[entityUuid]
 
-				if partyInfo != nil {
-					partyData := w.Parties[partyInfo.UUID]
-
-					for _, member := range partyData.Players {
-						player := w.Players[member.PlayerUuid]
-
-						player.AddEXP(overallXp / len(partyData.Players))
-
-						if _, ok := xpMap[member.PlayerUuid]; !ok {
-							xpMap[member.PlayerUuid] = overallXp / len(partyData.Players)
-						} else {
-							xpMap[member.PlayerUuid] += overallXp / len(partyData.Players)
-						}
-
-						player.AddGold(overallGold / len(partyData.Players))
-
-						if _, ok := goldMap[member.PlayerUuid]; !ok {
-							goldMap[member.PlayerUuid] = overallGold / len(partyData.Players)
-						} else {
-							goldMap[member.PlayerUuid] += overallGold / len(partyData.Players)
+					for _, floorName := range unlockFloors {
+						if player.Meta.UnlockFloor(floorName) && !slices.Contains(newlyUnlocked, floorName) {
+							newlyUnlocked = append(newlyUnlocked, floorName)
 						}
 					}
-				} else {
-					for _, entity := range wonEntities {
-						entityUuid := entity.GetUUID()
 
-						if entity.GetFlags()&types.ENTITY_AUTO != 0 {
-							continue
-						}
+					player.AddEXP(overallXp)
 
-						player := w.Players[entityUuid]
+					if _, ok := xpMap[entityUuid]; !ok {
+						xpMap[entityUuid] = overallXp
+					} else {
+						xpMap[entityUuid] += overallXp
+					}
 
-						player.AddEXP(overallXp)
+					player.AddGold(overallGold)
 
-						if _, ok := xpMap[entityUuid]; !ok {
-							xpMap[entityUuid] = overallXp
-						} else {
-							xpMap[entityUuid] += overallXp
-						}
-
-						player.AddGold(overallGold)
-
-						if _, ok := goldMap[entityUuid]; !ok {
-							goldMap[entityUuid] = overallGold
-						} else {
-							goldMap[entityUuid] += overallGold
-						}
+					if _, ok := goldMap[entityUuid]; !ok {
+						goldMap[entityUuid] = overallGold
+					} else {
+						goldMap[entityUuid] += overallGold
 					}
 				}
 			}
@@ -515,7 +465,7 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 				wonSideText += fmt.Sprintf("%v", entity.GetName())
 
 				if entity.GetFlags()&types.ENTITY_AUTO == 0 {
-					wonSideText += fmt.Sprintf(" (<@%v>)", entity.(*player.Player).Meta.UserID)
+					wonSideText += fmt.Sprintf(" (%v)", entity.(*player.Player).FormatMention(types.PlatformDiscord))
 				}
 
 				wonSideText += fmt.Sprintf(" (%v/%v HP)\n", entity.GetCurrentHP(), entity.GetStat(types.STAT_HP))
@@ -523,7 +473,7 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 
 			wonSideText = wonSideText[:len(wonSideText)-1]
 
-			lootSummaryText := ""
+			var lootSummaryText strings.Builder
 
 			for _, entity := range wonEntities {
 				if entity.GetFlags()&types.ENTITY_AUTO != 0 {
@@ -542,71 +492,79 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 					goldGotten = 0
 				}
 
-				lootSummaryText += fmt.Sprintf("%v - XP: %d, Złoto: %d\n", entity.GetName(), xpGotten, goldGotten)
+				lootSummaryText.WriteString(fmt.Sprintf("%v - XP: %d, Złoto: %d\n", entity.GetName(), xpGotten, goldGotten))
 			}
 
-			lootSummaryText = lootSummaryText[:len(lootSummaryText)-1]
+			for _, floorName := range newlyUnlocked {
+				lootSummaryText.WriteString(fmt.Sprintf("🔓 Odblokowano nowe piętro: **%s**!\n", floorName))
+			}
 
-			w.SendMessage(
-				channelId,
-				discord.MessageCreate{Embeds: []discord.Embed{discord.
-					NewEmbedBuilder().
-					SetTitle("Koniec walki!").
-					SetDescriptionf("Wygrali:\n" + wonSideText).
-					Build(),
-					discord.NewEmbedBuilder().SetTitle("Podsumowanie").SetDescription(lootSummaryText).Build(),
-				}},
-				false,
-			)
-
-			if fight.Meta.Tournament != nil {
-				w.Tournaments[fight.Meta.Tournament.Tournament].ExternalChannel <- tournament.MatchFinishedData{
-					Winner: wonEntities[0].GetUUID(),
-				}
+			w.MessageChannel <- types.OutbundMessage{
+				Platform:  types.PlatformDiscord,
+				ChannelId: channelId,
+				Message: types.Message{
+					Embeds: []types.Embed{
+						{
+							Title:       "Koniec walki!",
+							Description: fmt.Sprintf("%s", "Wygrali:\n"+wonSideText),
+						},
+						{
+							Title:       "Podsumowanie",
+							Description: lootSummaryText.String()[:len(lootSummaryText.String())-1],
+						},
+					},
+				},
 			}
 		case battle.MSG_FIGHT_START:
 			oneSide := fight.FromSide(0)
 			otherSide := fight.FromSide(1)
 
-			oneSideText := ""
+			var oneSideText strings.Builder
 
 			for _, entity := range oneSide {
-				oneSideText += fmt.Sprintf("%v", entity.GetName())
+				oneSideText.WriteString(fmt.Sprintf("%v", entity.GetName()))
 				if entity.GetFlags()&types.ENTITY_AUTO == 0 {
-					oneSideText += fmt.Sprintf(" (<@%v>)", entity.(*player.Player).Meta.UserID)
+					oneSideText.WriteString(fmt.Sprintf(" (%v)", entity.(*player.Player).FormatMention(types.PlatformDiscord)))
 				}
 
-				oneSideText += "\n"
+				oneSideText.WriteString("\n")
 			}
 
-			oneSideText = oneSideText[:len(oneSideText)-1]
-
-			otherSideText := ""
+			var otherSideText strings.Builder
 
 			for _, entity := range otherSide {
-				otherSideText += fmt.Sprintf("%v", entity.GetName())
+				otherSideText.WriteString(fmt.Sprintf("%v", entity.GetName()))
 
 				if entity.GetFlags()&types.ENTITY_AUTO == 0 {
-					otherSideText += fmt.Sprintf(" (<@%v>)", entity.(*player.Player).Meta.UserID)
+					otherSideText.WriteString(fmt.Sprintf(" (%v)", entity.(*player.Player).FormatMention(types.PlatformDiscord)))
 				}
 
-				otherSideText += "\n"
+				otherSideText.WriteString("\n")
 			}
 
-			otherSideText = otherSideText[:len(otherSideText)-1]
+			w.MessageChannel <- types.OutbundMessage{
+				Platform:  types.PlatformDiscord,
+				ChannelId: channelId,
+				Message: types.Message{
+					Content: "Walka się rozpoczyna!",
+					Embeds: []types.Embed{
+						{
+							Title: "Walka",
+							Fields: []types.Field{
+								{
+									Title:       "Po jednej!",
+									Description: oneSideText.String()[:len(oneSideText.String())-1],
+								},
+								{
+									Title:       "Po drugiej!",
+									Description: otherSideText.String()[:len(otherSideText.String())-1],
+								},
+							},
+						},
+					},
+				},
+			}
 
-			w.SendMessage(
-				channelId,
-				discord.NewMessageCreateBuilder().
-					SetContent("Walka się rozpoczyna!").
-					AddEmbeds(discord.NewEmbedBuilder().
-						SetTitle("Walka").
-						AddField("Po jednej!", oneSideText, false).
-						AddField("Po drugiej!", otherSideText, false).
-						Build()).
-					Build(),
-				false,
-			)
 		case battle.MSG_ACTION_NEEDED:
 			entityUuid := eventData.GetData().(uuid.UUID)
 
@@ -646,31 +604,30 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 						Target: effect.Meta.(uuid.UUID),
 					}
 
-					w.SendMessage(
-						channelId,
-						discord.MessageCreate{
-							Content: fmt.Sprintf("<@%v> jest zmuszony do ataku! Pomijamy turę!", player.Meta.UserID),
+					w.MessageChannel <- types.OutbundMessage{
+						Platform:  types.PlatformDiscord,
+						ChannelId: channelId,
+						Message: types.Message{
+							Content: fmt.Sprintf("%v jest zmuszony do ataku! Pomijamy turę!", player.FormatMention(types.PlatformDiscord)),
 						},
-						false,
-					)
+					}
 
 					continue
 				}
 			}
 
-			attackButton := discord.NewPrimaryButton("Atak", fmt.Sprintf("f/attack/%s", player.Meta.UserID))
-
-			if !player.CanAttack() {
-				attackButton = attackButton.AsDisabled()
+			attackButton := types.Button{Label: "Atak",
+				CustomID: fmt.Sprintf("f/attack/%s", player.Meta.Account.DiscordId),
+				Style:    types.ButtonPrimary,
+				Disabled: !player.CanAttack(),
 			}
 
-			defendButton := discord.NewPrimaryButton("Obrona", fmt.Sprintf("f/defend/%s", player.Meta.UserID))
-
-			if !player.CanDefend() {
-				defendButton = defendButton.AsDisabled()
+			defendButton := types.Button{
+				Label:    "Obrona",
+				CustomID: fmt.Sprintf("f/defend/%s", player.Meta.Account.DiscordId),
+				Style:    types.ButtonPrimary,
+				Disabled: !player.CanDefend(),
 			}
-
-			skillButton := discord.NewPrimaryButton("Skill", fmt.Sprintf("f/skill/%s", player.Meta.UserID))
 
 			filteredSkillsCount := 0
 
@@ -679,12 +636,12 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 					filteredSkillsCount++
 				}
 			}
-
-			if filteredSkillsCount == 0 {
-				skillButton = skillButton.AsDisabled()
+			skillButton := types.Button{
+				Label:    "Skill",
+				CustomID: fmt.Sprintf("f/skill/%s", player.Meta.Account.DiscordId),
+				Style:    types.ButtonPrimary,
+				Disabled: filteredSkillsCount == 0,
 			}
-
-			itemButton := discord.NewPrimaryButton("Przedmiot", fmt.Sprintf("f/item/%s", player.Meta.UserID))
 
 			filteredItemsCount := 0
 
@@ -693,26 +650,31 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 					filteredItemsCount++
 				}
 			}
-
-			if filteredItemsCount == 0 {
-				itemButton = itemButton.AsDisabled()
+			itemButton := types.Button{
+				Label:    "Przedmiot",
+				CustomID: fmt.Sprintf("f/item/%s", player.Meta.Account.DiscordId),
+				Style:    types.ButtonPrimary,
+				Disabled: filteredItemsCount == 0,
 			}
 
-			escapeButton := discord.NewDangerButton("Ucieczka", fmt.Sprintf("f/escape/%s", player.Meta.UserID))
+			escapeButton := types.Button{
+				Label:    "Ucieczka",
+				CustomID: fmt.Sprintf("f/escape/%s", player.Meta.Account.DiscordId),
+				Style:    types.ButtonDanger,
+			}
 
-			w.SendMessage(
-				channelId,
-				discord.NewMessageCreateBuilder().
-					AddEmbeds(discord.NewEmbedBuilder().
-						SetTitle("Czas na turę!").
-						SetDescriptionf("Kolej <@%s>!", player.Meta.UserID).
-						SetAuthorName(player.Name).
-						Build(),
-					).
-					AddActionRow(attackButton, defendButton, skillButton, itemButton, escapeButton).
-					Build(),
-				false,
-			)
+			w.MessageChannel <- types.OutbundMessage{
+				Platform: types.PlatformDiscord,
+				Message: types.Message{
+					Embeds: []types.Embed{{
+						Title:       "Czas na turę!",
+						Description: fmt.Sprintf("Kolej %s!", player.FormatMention(types.PlatformDiscord)),
+						Author:      player.Name,
+					}},
+					Buttons: []types.Button{attackButton, defendButton, skillButton, itemButton, escapeButton},
+				},
+				ChannelId: channelId,
+			}
 
 		case battle.MSG_SUMMON_EXPIRED:
 			entityUuid := eventData.GetData().(uuid.UUID)
@@ -721,20 +683,18 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 
 			delete(fight.Entities, entityUuid)
 
-			w.SendMessage(
-				channelId,
-				discord.
-					NewMessageCreateBuilder().
-					AddEmbeds(
-						discord.
-							NewEmbedBuilder().
-							SetTitle("Przyzwany stwór uciekł!").
-							SetDescriptionf("%s uciekł z pola walki!", temp.GetName()).
-							Build(),
-					).
-					Build(),
-				false,
-			)
+			w.MessageChannel <- types.OutbundMessage{
+				Platform:  types.PlatformDiscord,
+				ChannelId: channelId,
+				Message: types.Message{
+					Embeds: []types.Embed{
+						{
+							Title:       "Przyzwany stwór uciekł!",
+							Description: fmt.Sprintf("%s uciekł z pola walki!", temp.GetName()),
+						},
+					},
+				},
+			}
 
 		case battle.MSG_SUMMON_DIED:
 			entityUuid := eventData.GetData().(uuid.UUID)
@@ -743,38 +703,37 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 
 			delete(fight.Entities, entityUuid)
 
-			w.SendMessage(channelId,
-				discord.
-					NewMessageCreateBuilder().
-					AddEmbeds(
-						discord.
-							NewEmbedBuilder().
-							SetTitle("Przyzwany stwór umarł!").
-							SetDescriptionf("Niech Jack ma %s w opiece!", temp.GetName()).
-							Build(),
-					).
-					Build(),
-				false,
-			)
+			w.MessageChannel <- types.OutbundMessage{
+				Platform:  types.PlatformDiscord,
+				ChannelId: channelId,
+				Message: types.Message{
+					Embeds: []types.Embed{
+						{
+							Title:       "Przyzwany stwór umarł!",
+							Description: fmt.Sprintf("Niech Jack ma %s w opiece!", temp.GetName()),
+						},
+					},
+				},
+			}
 
 		case battle.MSG_ENTITY_DIED:
 			entityUuid := eventData.GetData().(uuid.UUID)
 
 			temp := fight.Entities[entityUuid].Entity
 
-			w.SendMessage(
-				channelId,
-				discord.NewMessageCreateBuilder().
-					AddEmbeds(
-						discord.
-							NewEmbedBuilder().
-							SetTitle("Ktoś pożegnał się z życiem...").
-							SetDescriptionf("Niech Jack ma %s w opiece!", temp.GetName()).
-							Build(),
-					).
-					Build(),
-				false,
-			)
+			w.MessageChannel <- types.OutbundMessage{
+				Platform:  types.PlatformDiscord,
+				ChannelId: channelId,
+				Message: types.Message{
+					Embeds: []types.Embed{
+						types.Embed{
+							Title:       "Ktoś pożegnał się z życiem...",
+							Description: fmt.Sprintf("Niech Jack ma %s w opiece!", temp.GetName()),
+						},
+					},
+				},
+			}
+
 		default:
 			panic("Unhandled event")
 		}
@@ -800,363 +759,12 @@ func (w *World) DeregisterFight(uuid uuid.UUID) {
 
 func (w *World) GetPlayer(uid string) *player.Player {
 	for _, pl := range w.Players {
-		if pl.Meta.UserID == uid {
+		if pl.Meta.Account.DiscordId == uid {
 			return pl
 		}
 	}
 
 	return nil
-}
-
-func (w *World) RegisterTournament(tournament tournament.Tournament) {
-	w.Tournaments[tournament.Uuid] = &tournament
-
-	var playerText string = ""
-	if tournament.MaxPlayers == -1 {
-		playerText = "Nieograniczona"
-	} else {
-		playerText = fmt.Sprintf("%v/%v", len(tournament.Participants), tournament.MaxPlayers)
-	}
-
-	w.SendMessage(
-		"1225150345009827841",
-		discord.NewMessageCreateBuilder().
-			AddEmbeds(discord.NewEmbedBuilder().
-				SetTitle("Nowy turniej!").
-				SetDescriptionf("Zapisy na turniej `%v` otwarte", tournament.Name).
-				SetFooterText("Ilość miejsc: "+playerText).
-				Build()).
-			AddActionRow(
-				discord.NewPrimaryButton("Dołącz", "t/join/"+tournament.Uuid.String()),
-			).
-			Build(),
-		false,
-	)
-}
-
-func (w *World) JoinTournament(uuid uuid.UUID, player *player.Player) error {
-	tournamentObj := w.Tournaments[uuid]
-
-	if tournamentObj == nil {
-		return errors.New("tournament not found")
-	}
-
-	if tournamentObj.State != tournament.Waiting {
-		return errors.New("tournament running")
-	}
-
-	if tournamentObj.MaxPlayers != -1 && len(tournamentObj.Participants) >= tournamentObj.MaxPlayers {
-		return errors.New("tournament is full")
-	}
-
-	tournamentObj.Participants = append(tournamentObj.Participants, player.GetUUID())
-
-	if tournamentObj.MaxPlayers != -1 && len(tournamentObj.Participants) == tournamentObj.MaxPlayers {
-		w.StartTournament(uuid)
-	}
-
-	return nil
-}
-
-func (w *World) StartTournament(tUuid uuid.UUID) error {
-	tournamentObj := w.Tournaments[tUuid]
-
-	if tournamentObj == nil {
-		return errors.New("tournament not found")
-	}
-
-	if tournamentObj.State != tournament.Waiting {
-		return errors.New("tournament running")
-	}
-
-	if tournamentObj.MaxPlayers != -1 && len(tournamentObj.Participants) < 2 {
-		return errors.New("not enough players")
-	}
-
-	tournamentObj.State = tournament.Running
-
-	var fightingLocation types.Location
-
-	for _, floor := range data.FloorMap {
-		for _, location := range floor.Locations {
-			for _, effect := range location.Flags {
-				if effect == "arena" {
-					fightingLocation = location
-				}
-			}
-		}
-	}
-
-	client, err := disgo.New(data.Config.Token)
-
-	if err != nil {
-		panic(err)
-	}
-
-	msg, err := client.Rest().CreateMessage(
-		snowflake.MustParse(fightingLocation.CID),
-		discord.MessageCreate{Content: "Turniej rozpoczęty!"},
-	)
-
-	if err != nil {
-		panic(err)
-	}
-
-	thread, err := client.Rest().CreateThreadFromMessage(
-		snowflake.MustParse(fightingLocation.CID),
-		msg.ID,
-		discord.ThreadCreateFromMessage{Name: "Turniej"},
-	)
-
-	if err != nil {
-		panic(err)
-	}
-
-	tournamentObj.ExternalChannel = make(chan tournament.TournamentEventData)
-	tournamentObj.Channel = thread.ID().String()
-
-	w.SendMessage(
-		tournamentObj.Channel,
-		discord.NewMessageCreateBuilder().
-			SetContent("Losowanie czas zacząć!").
-			Build(),
-		false,
-	)
-
-	matches := make([]*tournament.TournamentMatch, 0)
-
-	var participants = tournamentObj.Participants
-
-	if len(tournamentObj.Participants)%2 != 0 {
-		luckyPlayer := utils.RandomNumber(0, len(tournamentObj.Participants)-1)
-
-		matches = append(matches, &tournament.TournamentMatch{
-			Players: []uuid.UUID{tournamentObj.Participants[luckyPlayer]},
-			Winner:  &tournamentObj.Participants[luckyPlayer],
-			State:   tournament.FinishedMatch,
-		})
-
-		w.SendMessage(
-			tournamentObj.Channel,
-			discord.NewMessageCreateBuilder().
-				SetContentf(
-					"Szczęśliwy gracz to <@%v>\nNie musisz walczyć w tej rundzie i możesz spokojnie oglądać!",
-					w.Players[tournamentObj.Participants[luckyPlayer]].Meta.UserID,
-				).
-				Build(),
-			false,
-		)
-
-		participants = slices.Delete(participants, luckyPlayer, luckyPlayer+1)
-	}
-
-	//Hackery shuffle
-	for i := range participants {
-		j := utils.RandomNumber(0, len(participants)-1)
-
-		participants[i], participants[j] = participants[j], participants[i]
-	}
-
-	for i := 0; i < len(participants); i += 2 {
-		matches = append(matches, &tournament.TournamentMatch{
-			Players: []uuid.UUID{participants[i], participants[i+1]},
-			Winner:  nil,
-			State:   tournament.BeforeMatch,
-		})
-
-		player0 := w.Players[participants[i]]
-		player1 := w.Players[participants[i+1]]
-
-		w.SendMessage(
-			tournamentObj.Channel,
-			discord.MessageCreate{
-				Content: fmt.Sprintf(
-					"Los pociągnięty!\nMecz #%v: %v vs %v", (i/2)+1, player0.GetName(), player1.GetName(),
-				),
-			},
-			false,
-		)
-	}
-
-	tournamentObj.Stages = append(tournamentObj.Stages, &tournament.TournamentStage{
-		Matches: matches,
-	})
-
-	for idx, match := range tournamentObj.Stages[0].Matches {
-		if match.State == tournament.BeforeMatch {
-			w.StartMatch(tUuid, idx)
-			break
-		}
-	}
-
-	go w.ListenForTournament(tUuid)
-
-	return nil
-}
-
-func (w *World) ListenForTournament(tUuid uuid.UUID) {
-	tournamentObj := w.Tournaments[tUuid]
-
-	if tournamentObj == nil {
-		return
-	}
-
-	for {
-		data, ok := <-tournamentObj.ExternalChannel
-
-		if !ok {
-			break
-		}
-
-		switch data.GetEvent() {
-		case tournament.MatchFinished:
-			matchData := data.GetData().(uuid.UUID)
-
-			w.FinishMatch(tUuid, matchData)
-
-			currentStage := tournamentObj.Stages[len(tournamentObj.Stages)-1]
-
-			allFinished := true
-
-			for _, match := range currentStage.Matches {
-				if match.State != tournament.FinishedMatch {
-					allFinished = false
-					break
-				}
-			}
-
-			if allFinished {
-				w.NextStage(tUuid)
-
-				if tournamentObj.State == tournament.Finished {
-					currentStage := tournamentObj.Stages[len(tournamentObj.Stages)-1]
-
-					matchWinner := currentStage.Matches[0].Winner
-
-					player := w.Players[*matchWinner]
-
-					w.SendMessage(
-						tournamentObj.Channel,
-						discord.NewMessageCreateBuilder().
-							SetContentf("Turniej zakończony! Wygrał %v (<@%v>)", player.GetName(), player.Meta.UserID).
-							Build(),
-						false,
-					)
-
-					w.FinishTournament(tUuid)
-
-					return
-				}
-
-				currentStage := tournamentObj.Stages[len(tournamentObj.Stages)-1]
-
-				for idx, match := range currentStage.Matches {
-					if match.State == tournament.BeforeMatch {
-						w.StartMatch(tUuid, idx)
-						break
-					}
-				}
-			} else {
-				for idx, match := range currentStage.Matches {
-					if match.State == tournament.BeforeMatch {
-						w.StartMatch(tUuid, idx)
-						break
-					}
-				}
-			}
-		}
-	}
-}
-
-func (w *World) StartMatch(tUuid uuid.UUID, matchIdx int) {
-	tournamentObj := w.Tournaments[tUuid]
-
-	if tournamentObj == nil {
-		return
-	}
-
-	if tournamentObj.State != tournament.Running {
-		return
-	}
-
-	stage := tournamentObj.Stages[len(tournamentObj.Stages)-1]
-
-	if matchIdx >= len(stage.Matches) {
-		return
-	}
-
-	match := stage.Matches[matchIdx]
-
-	if match.State != tournament.BeforeMatch {
-		return
-	}
-
-	match.State = tournament.RunningMatch
-
-	player0 := w.Players[match.Players[0]]
-	player1 := w.Players[match.Players[1]]
-
-	entityMap := make(battle.EntityMap)
-
-	entityMap[player0.GetUUID()] = &battle.EntityEntry{Entity: player0, Side: 0}
-	entityMap[player1.GetUUID()] = &battle.EntityEntry{Entity: player1, Side: 1}
-
-	fightingLocation := data.FloorMap.FindLocation(func(loc types.Location) bool {
-		return slices.Contains(loc.Flags, "arena")
-	})
-
-	fight := battle.Fight{
-		Entities:       entityMap,
-		DiscordChannel: w.DiscordChannel,
-		Location:       fightingLocation,
-		Meta: &battle.FightMeta{
-			ThreadId:   "",
-			Tournament: &battle.TournamentData{Tournament: tUuid, Location: w.Tournaments[tUuid].Channel},
-		},
-	}
-
-	fight.Init()
-
-	fightUUID := w.RegisterFight(&fight)
-
-	player0.Meta.FightInstance = &fightUUID
-	player1.Meta.FightInstance = &fightUUID
-
-	go w.ListenForFight(fightUUID)
-}
-
-func (w *World) FinishMatch(tUuid uuid.UUID, winner uuid.UUID) {
-	tournamentObj := w.Tournaments[tUuid]
-
-	if tournamentObj == nil {
-		return
-	}
-
-	tournamentObj.FinishMatch(winner)
-}
-
-func (w *World) NextStage(tUuid uuid.UUID) {
-	tournamentObj := w.Tournaments[tUuid]
-
-	if tournamentObj == nil {
-		return
-	}
-
-	tournamentObj.NextStage()
-}
-
-func (w *World) FinishTournament(tUuid uuid.UUID) {
-	tournamentObj := w.Tournaments[tUuid]
-
-	if tournamentObj == nil {
-		return
-	}
-
-	if tournamentObj.State != tournament.Finished {
-		return
-	}
-
-	delete(w.Tournaments, tUuid)
 }
 
 func (w *World) Serialize() map[string]any {
@@ -1166,12 +774,6 @@ func (w *World) Serialize() map[string]any {
 		playerData[player.GetUUID()] = player.Serialize()
 	}
 
-	tournamentData := make([]map[string]any, 0)
-
-	for _, tournament := range w.Tournaments {
-		tournamentData = append(tournamentData, tournament.Serialize())
-	}
-
 	partyData := make(map[uuid.UUID]map[string]any)
 
 	for key, party := range w.Parties {
@@ -1179,9 +781,8 @@ func (w *World) Serialize() map[string]any {
 	}
 
 	return map[string]any{
-		"players":     playerData,
-		"parties":     partyData,
-		"tournaments": tournamentData,
+		"players": playerData,
+		"parties": partyData,
 	}
 }
 
@@ -1216,11 +817,7 @@ func (w *World) CreateBackup() []byte {
 
 	backupFile.Write(rawData)
 
-	w.SendMessage(
-		data.Config.LogChannelID,
-		discord.MessageCreate{Content: "Backup zrobiony!"},
-		false,
-	)
+	fmt.Printf("Backup zrobiony!")
 
 	return rawData
 }
@@ -1333,12 +930,6 @@ func (w *World) LoadBackupData(data []byte) error {
 		}
 
 		w.Parties[uuid.MustParse(key)] = deserializedParty
-	}
-
-	for _, tData := range backupData["tournaments"].([]any) {
-		parsedData := tournament.Deserialize(tData.(map[string]any))
-
-		w.Tournaments[parsedData.Uuid] = &parsedData
 	}
 
 	return nil

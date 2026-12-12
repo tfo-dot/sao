@@ -1,7 +1,7 @@
 let Name = "beta-piętro-2"
 let CID = "1281710728348434485"
 let Default = "Las"
-let Unlocked = true
+let Unlocked = false
 let CountsAsUnlocked = true
 
 let Locations = [

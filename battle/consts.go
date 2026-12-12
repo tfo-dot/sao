@@ -24,13 +24,8 @@ type EventHandler struct {
 }
 
 type FightMeta struct {
-	ThreadId   string
-	Tournament *TournamentData
-}
-
-type TournamentData struct {
-	Tournament uuid.UUID
-	Location   string
+	ThreadId string
+	Platform types.UserPlatform
 }
 
 type EntityMap map[uuid.UUID]*EntityEntry

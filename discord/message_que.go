@@ -1,7 +1,6 @@
 package discord
 
 import (
-	"sao/types"
 	"sync"
 	"time"
 
@@ -9,9 +8,15 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 )
 
+type DiscordMessageStruct struct {
+	ChannelID      string
+	MessageContent discord.MessageCreate
+	DM             bool
+}
+
 type MessageBuffer struct {
 	sync.Mutex
-	messages       []types.DiscordMessageStruct
+	messages       []DiscordMessageStruct
 	lastUpdateTime time.Time
 }
 
@@ -32,12 +37,12 @@ func NewMessageBufferManager(flushPeriod time.Duration) *MessageBufferManager {
 	return manager
 }
 
-func (m *MessageBufferManager) Add(msg types.DiscordMessageStruct) {
+func (m *MessageBufferManager) Add(msg DiscordMessageStruct) {
 	m.Lock()
 	buffer, exists := m.buffers[msg.ChannelID]
 	if !exists {
 		buffer = &MessageBuffer{
-			messages:       []types.DiscordMessageStruct{},
+			messages:       []DiscordMessageStruct{},
 			lastUpdateTime: time.Now(),
 		}
 		m.buffers[msg.ChannelID] = buffer
@@ -76,7 +81,7 @@ func (m *MessageBufferManager) Flush(channelID string) {
 	snowflakeID := snowflake.MustParse(channelID)
 
 	if isDM {
-		ch, err := (*Client).Rest().CreateDMChannel(snowflakeID)
+		ch, err := (*Client).Rest.CreateDMChannel(snowflakeID)
 		if err != nil {
 			return
 		}
@@ -84,7 +89,7 @@ func (m *MessageBufferManager) Flush(channelID string) {
 	}
 
 	if len(buffer.messages) == 1 {
-		(*Client).Rest().CreateMessage(snowflakeID, buffer.messages[0].MessageContent)
+		(*Client).Rest.CreateMessage(snowflakeID, buffer.messages[0].MessageContent)
 
 		return
 	}
@@ -111,7 +116,7 @@ func (m *MessageBufferManager) Flush(channelID string) {
 		}
 	}
 
-	(*Client).Rest().CreateMessage(snowflakeID, combinedContent)
+	(*Client).Rest.CreateMessage(snowflakeID, combinedContent)
 }
 
 func (m *MessageBufferManager) FlushAll() {
@@ -152,27 +157,6 @@ func (m *MessageBufferManager) periodicFlush() {
 
 		for _, channelID := range channelsToFlush {
 			m.Flush(channelID)
-		}
-	}
-}
-
-func worldMessageListener() {
-	bufferManager := NewMessageBufferManager(500 * time.Millisecond)
-
-	for {
-		msg, ok := <-World.DiscordChannel
-
-		if !ok {
-			return
-		}
-
-		switch msg.GetEvent() {
-		case types.MSG_SEND:			
-			bufferManager.Add(msg.GetData().(types.DiscordMessageStruct))
-		case types.MSG_CHOICE:
-			bufferManager.FlushAll()
-
-			Choices = append(Choices, msg.GetData().(types.DiscordChoice))
 		}
 	}
 }

@@ -39,7 +39,7 @@ func GetItems() map[uuid.UUID]types.PlayerItem {
 			panic(err)
 		}
 
-		vm, err := parts.GetVMWithSource(string(code))
+		vm, err := parts.GetVMWithSource(string(code), "./")
 
 		if err != nil {
 			panic(err)
@@ -97,7 +97,7 @@ func GetItems() map[uuid.UUID]types.PlayerItem {
 			item.Stats[keyVal] = value.(int)
 		}
 
-		if vm.Enviroment.Has("Effects") {
+		if vm.Enviroment.Has("RTEffects") {
 			effectList, err := saoParts.FetchVal(vm, "Effects")
 
 			if err != nil {
@@ -127,7 +127,7 @@ type ItemEffect struct {
 	EffectData map[string]any
 }
 
-func (ie ItemEffect) Execute(owner types.PlayerEntity, target types.Entity, fightInstance types.FightInstance, meta interface{}) interface{} {
+func (ie ItemEffect) Execute(owner types.PlayerEntity, target types.Entity, fightInstance types.FightInstance, meta any) any {
 	if execute, exists := ie.EffectData["Execute"]; exists {
 		res, err := execute.(func(...any) (any, error))(owner, target, fightInstance, meta)
 

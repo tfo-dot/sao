@@ -1,8 +1,6 @@
 package types
 
 import (
-	"github.com/disgoorg/disgo/discord"
-	"github.com/disgoorg/disgo/events"
 	"github.com/google/uuid"
 )
 
@@ -142,18 +140,18 @@ const (
 )
 
 type PlayerItem struct {
-	UUID        uuid.UUID
-	Name        string
-	Description string
-	TakesSlot   bool `parts:"TakesSlot,ignoreEmpty"`
-	Stacks      bool `parts:"Stacks,ignoreEmpty"`
-	Consume     bool `parts:"Consume,ignoreEmpty"`
-	Count       int
-	MaxCount    int
-	Hidden      bool `parts:"Hidden,ignoreEmpty"`
-	Stats       map[Stat]int `parts:"PartsStats,ignoreEmpty"`
+	UUID         uuid.UUID
+	Name         string
+	Description  string
+	TakesSlot    bool `parts:"TakesSlot,ignoreEmpty"`
+	Stacks       bool `parts:"Stacks,ignoreEmpty"`
+	Consume      bool `parts:"Consume,ignoreEmpty"`
+	Count        int
+	MaxCount     int
+	Hidden       bool          `parts:"Hidden,ignoreEmpty"`
+	Stats        map[Stat]int  `parts:"PartsStats,ignoreEmpty"`
 	DerivedStats []DerivedStat `parts:"PartsDerivedStats,ignoreEmpty"`
-	Effects     []PlayerSkill `parts:"EffectsList,ignoreEmpty"`
+	Effects      []PlayerSkill `parts:"EffectsList,ignoreEmpty"`
 }
 
 func (item *PlayerItem) UseItem(owner PlayerEntity, target Entity, fight FightInstance) {
@@ -204,11 +202,6 @@ type SkillChoice struct {
 	Choice int
 }
 
-type DiscordChoice struct {
-	Id     string
-	Select func(*events.ComponentInteractionCreate)
-}
-
 type EventData struct {
 	Source Entity
 	Target Entity
@@ -227,7 +220,7 @@ type FightInstance interface {
 
 	HandleAction(Action)
 
-	SendMessage(string, discord.MessageCreate, bool)
+	SendMessage(string, Message, bool)
 
 	CanSummon(uuid.UUID, int) bool
 	GetTurnFor(uuid.UUID) int

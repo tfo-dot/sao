@@ -12,67 +12,84 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/events"
 	"github.com/google/uuid"
-	"slices"
 )
 
 func ModalSubmitHandler(event *events.ModalSubmitInteractionCreate) {
-	if event.Data.CustomID != "shop/buy" {
+	if !strings.HasPrefix(event.Data.CustomID, "shop/buy/") {
 		return
 	}
 
-	var componentCustomId string
-
-	for _, comp := range event.Data.Components {
-		componentCustomId = comp.ID()
+	segments := strings.Split(event.Data.CustomID, "/")
+	if len(segments) < 4 {
+		return
 	}
 
-	segments := strings.Split(componentCustomId, "/")
-	store := data.Shops[uuid.MustParse(segments[2])]
-	itemIdx, _ := strconv.Atoi(segments[3])
+	storeID, err := uuid.Parse(segments[2])
+	if err != nil {
+		return
+	}
+	store, ok := data.Shops[storeID]
+	if !ok {
+		return
+	}
 
-	stringInput, _ := event.Data.TextInputComponent(componentCustomId)
+	itemIdx, err := strconv.Atoi(segments[3])
+	if err != nil || itemIdx < 0 || itemIdx >= len(store.Stock) {
+		return
+	}
 
-	amount, _ := strconv.Atoi(stringInput.Value)
+	var rawAmount string
+	for comp := range event.Data.AllComponents() {
+		if input, ok := comp.(discord.TextInputComponent); ok && input.CustomID == "shop/buy/amount" {
+			rawAmount = input.Value
+			break
+		}
+	}
+
+	amount, err := strconv.Atoi(strings.TrimSpace(rawAmount))
+	if err != nil || amount <= 0 {
+		_ = event.CreateMessage(discord.NewMessageCreate().WithContent("Nieprawidłowa ilość"))
+		return
+	}
+
 	stockItem := store.Stock[itemIdx]
-
-	if amount <= 0 {
-		event.CreateMessage(discord.NewMessageCreateBuilder().SetContent("Nieprawidłowa ilość").Build())
-		return
-	}
-
 	player := World.GetPlayer(event.User().ID.String())
-
 	if player == nil {
-		event.CreateMessage(noCharMessage)
+		_ = event.CreateMessage(noCharMessage)
 		return
 	}
 
-	if player.Inventory.Gold < stockItem.Count*amount {
-		event.CreateMessage(discord.NewMessageCreateBuilder().SetContent("Za mało pieniędzy").Build())
+	totalCost := stockItem.Count * amount
+	if player.Inventory.Gold < totalCost {
+		_ = event.CreateMessage(discord.NewMessageCreate().WithContent("Za mało pieniędzy"))
 		return
 	}
 
-	player.Inventory.Gold -= stockItem.Count * amount
+	player.Inventory.Gold -= totalCost
 
 	for range amount {
 		item := data.Items[stockItem.Item]
-
-		item.Count = amount
-
+		item.Count = 1
 		player.Inventory.AddItem(&item)
 	}
 
-	event.CreateMessage(discord.NewMessageCreateBuilder().SetContent("Zakupiono").Build())
+	_ = event.CreateMessage(discord.NewMessageCreate().WithContent("Zakupiono"))
 }
 
 func HandleChoice(event *events.ComponentInteractionCreate, id string) {
-	for idx, value := range Choices {
-		if value.Id == id {
-			value.Select(event)
+	value, exists := World.Choices[id]
+	if !exists {
+		return
+	}
 
-			Choices = slices.Delete(Choices, idx, idx+1)
-			return
-		}
+	selected := strings.Join(event.StringSelectMenuInteractionData().Values, ",")
+	msg, after := value(selected)
+	delete(World.Choices, id)
+
+	_ = event.UpdateMessage(RenderMessageUpdate(msg))
+
+	if after != nil {
+		go after()
 	}
 }
 
@@ -87,16 +104,15 @@ func HandleSkillUpgrade(event *events.ComponentInteractionCreate) {
 
 	fmt.Sscanf(data[2], "%d", &upgrade)
 
-	err := World.GetPlayer(event.Member().User.ID.String()).UpgradeSkill(lvl, upgrade)
+	err := World.GetPlayer(event.User().ID.String()).UpgradeSkill(lvl, upgrade)
 
 	if err == nil {
 		event.UpdateMessage(
 			discord.
-				NewMessageUpdateBuilder().
-				SetContent("Odblokowano ulepszenie").
-				ClearContainerComponents().
-				ClearEmbeds().
-				Build(),
+				NewMessageUpdate().
+				WithContent("Odblokowano ulepszenie").
+				ClearComponents().
+				ClearEmbeds(),
 		)
 
 		return
@@ -135,7 +151,7 @@ func HandleSkillUnlock(event *events.ComponentInteractionCreate) {
 
 	fmt.Sscanf(data[2], "%d", &lvl)
 
-	pl := World.GetPlayer(event.Member().User.ID.String())
+	pl := World.GetPlayer(event.User().ID.String())
 
 	choice := 0
 	fmt.Sscanf(data[3], "%d", &choice)
@@ -144,11 +160,10 @@ func HandleSkillUnlock(event *events.ComponentInteractionCreate) {
 
 	if err == nil {
 		event.UpdateMessage(discord.
-			NewMessageUpdateBuilder().
-			SetContent("Odblokowano umiejętność").
-			ClearContainerComponents().
-			ClearEmbeds().
-			Build(),
+			NewMessageUpdate().
+			WithContent("Odblokowano umiejętność").
+			ClearComponents().
+			ClearEmbeds(),
 		)
 
 		return
@@ -169,7 +184,7 @@ func HandleSkillUnlock(event *events.ComponentInteractionCreate) {
 		msgContent = "Wszystkie akcje zostały już wykorzystane"
 	}
 
-	event.CreateMessage(discord.NewMessageCreateBuilder().SetContent(msgContent).Build())
+	event.CreateMessage(discord.NewMessageCreate().WithContent(msgContent))
 	return
 }
 
@@ -186,8 +201,8 @@ func ComponentHandler(event *events.ComponentInteractionCreate) {
 		return
 	}
 
-	if strings.HasPrefix(customId, "chc/") {
-		HandleChoice(event, strings.TrimPrefix(customId, "chc/"))
+	if after, ok := strings.CutPrefix(customId, "chc/"); ok {
+		HandleChoice(event, after)
 		return
 	}
 
@@ -232,10 +247,9 @@ func ComponentHandler(event *events.ComponentInteractionCreate) {
 
 		if customId == "party/rej" {
 			event.UpdateMessage(discord.
-				NewMessageUpdateBuilder().
-				ClearContainerComponents().
-				SetContent("Odrzucono zaproszenie").
-				Build(),
+				NewMessageUpdate().
+				ClearComponents().
+				WithContent("Odrzucono zaproszenie"),
 			)
 		}
 	}
@@ -267,7 +281,7 @@ func ComponentHandler(event *events.ComponentInteractionCreate) {
 			return
 		}
 
-		if player.GetUID() != userIdTurn {
+		if player.Meta.Account.DiscordId != userIdTurn {
 			event.CreateMessage(notYourTurnMessage)
 			return
 		}
@@ -300,36 +314,26 @@ func ComponentHandler(event *events.ComponentInteractionCreate) {
 				options = append(options, discord.NewStringSelectMenuOption(enemy.GetName(), enemy.GetUUID().String()))
 			}
 
-			Choices = append(Choices, types.DiscordChoice{
-				Id: selectMenuUuid,
-				Select: func(event *events.ComponentInteractionCreate) {
-					selected := event.StringSelectMenuInteractionData().Values
+			World.Choices[selectMenuUuid] = func(selectedRaw string) (types.Message, func()) {
+				targetUUID := uuid.MustParse(strings.Split(selectedRaw, ",")[0])
 
-					parsedUuids := make([]uuid.UUID, len(selected))
-
-					for idx, rawUuid := range selected {
-						parsedUuids[idx] = uuid.MustParse(rawUuid)
-					}
-
+				return types.Message{Content: "Zaatakowano!"}, func() {
 					fight.PlayerActions <- types.Action{
 						Event:  types.ACTION_ATTACK,
 						Source: player.GetUUID(),
-						Target: parsedUuids[0],
+						Target: targetUUID,
 					}
-
-					event.UpdateMessage(messageUpdateClearComponents)
-				},
-			})
+				}
+			}
 
 			selectMenu := discord.NewStringSelectMenu("chc/"+selectMenuUuid, "Wybierz wrogów").AddOptions(options...).WithMaxValues(1)
 
 			event.UpdateMessage(discord.
-				NewMessageUpdateBuilder().
-				SetContent("Wybierz cel").
+				NewMessageUpdate().
+				WithContent("Wybierz cel").
 				ClearEmbeds().
-				ClearContainerComponents().
-				AddActionRow(selectMenu).
-				Build(),
+				ClearComponents().
+				AddActionRow(selectMenu),
 			)
 
 			return
@@ -354,230 +358,121 @@ func ComponentHandler(event *events.ComponentInteractionCreate) {
 
 			selectMenuUuid := uuid.New().String()
 
-			Choices = append(Choices, types.DiscordChoice{
-				Id: selectMenuUuid,
-				Select: func(event *events.ComponentInteractionCreate) {
-					selected := event.StringSelectMenuInteractionData().Values[0]
+			World.Choices[selectMenuUuid] = func(selected string) (types.Message, func()) {
+				value, err := strconv.Atoi(strings.Split(selected, "|")[1])
 
-					value, err := strconv.Atoi(strings.Split(selected, "|")[1])
+				if err != nil {
+					return types.Message{Content: "Wystąpił nieoczekiwany błąd"}, nil
+				}
 
-					if err != nil {
-						event.CreateMessage(unknownError)
-						return
-					}
+				skillObj, skillExists := player.Inventory.LevelSkills[value]
 
-					skillObj, skillExists := player.Inventory.LevelSkills[value]
+				if !skillExists {
+					return types.Message{Content: "Wystąpił nieoczekiwany błąd"}, nil
+				}
 
-					if !skillExists {
-						event.CreateMessage(unknownError)
-						return
-					}
+				skillTrigger := skillObj.Skill.GetUpgradableTrigger(skillObj.Upgrades)
 
-					skillTrigger := skillObj.Skill.GetUpgradableTrigger(skillObj.Upgrades)
+				if skillTrigger.Target == nil || skillTrigger.Target.Target == types.TARGET_SELF {
+					skipTurn := skillTrigger.Flags&types.FLAG_INSTANT_SKILL == 0
 
-					if skillTrigger.Target == nil || skillTrigger.Target.Target == types.TARGET_SELF {
-						skipTurn := skillTrigger.Flags&types.FLAG_INSTANT_SKILL == 0
-
+					return types.Message{Content: "Użyto umiejętności!"}, func() {
 						fight.PlayerActions <- types.Action{
 							Event:       types.ACTION_SKILL,
 							Source:      player.GetUUID(),
 							ConsumeTurn: &skipTurn,
 							Meta:        types.ActionSkillMeta{IsForLevel: true, Lvl: value},
 						}
-
-						event.UpdateMessage(messageUpdateClearComponents)
-						return
 					}
+				}
 
-					if skillTrigger.Target.Target == types.TARGET_ENEMY {
-						playerEnemies := fight.GetEnemiesFor(player.GetUUID())
+				var targets []types.Entity
+				placeholder := "Wybierz cele"
+				emptyMsg := "Brak celów"
+				setSelfTarget := false
 
-						if len(playerEnemies) == 0 {
-							event.CreateMessage(MessageContent("Brak przeciwników", true))
-							return
-						}
-
-						selectMenuUuidDeep := uuid.New().String()
-
-						options := make([]discord.StringSelectMenuOption, 0)
-
-						for _, enemy := range playerEnemies {
-							options = append(options, discord.NewStringSelectMenuOption(enemy.GetName(), enemy.GetUUID().String()))
-						}
-
-						Choices = append(Choices, types.DiscordChoice{
-							Id: selectMenuUuidDeep,
-							Select: func(event *events.ComponentInteractionCreate) {
-
-								selected := event.StringSelectMenuInteractionData().Values
-
-								parsedUuids := make([]uuid.UUID, len(selected))
-
-								for idx, rawUuid := range selected {
-									parsedUuids[idx] = uuid.MustParse(rawUuid)
-								}
-
-								skipTurn := skillTrigger.Flags&types.FLAG_INSTANT_SKILL == 0
-
-								fight.PlayerActions <- types.Action{
-									Event:       types.ACTION_SKILL,
-									Source:      player.GetUUID(),
-									Target:      player.GetUUID(),
-									ConsumeTurn: &skipTurn,
-									Meta:        types.ActionSkillMeta{IsForLevel: true, Lvl: value, Targets: parsedUuids},
-								}
-
-								event.UpdateMessage(messageUpdateClearComponents)
-							},
-						})
-
-						selectMenu := discord.NewStringSelectMenu("chc/"+selectMenuUuidDeep, "Wybierz wrogów").AddOptions(options...)
-
-						if skillTrigger.Target.MaxTargets >= 0 {
-							selectMenu = selectMenu.WithMaxValues(skillTrigger.Target.MaxTargets)
-						} else {
-							selectMenu = selectMenu.WithMaxValues(len(options))
-						}
-
-						event.UpdateMessage(
-							discord.NewMessageUpdateBuilder().ClearContainerComponents().AddActionRow(selectMenu).Build(),
-						)
-
-						return
-					}
-
-					if skillTrigger.Target.Target == types.TARGET_ALLY {
-						playerAllies := fight.GetEnemiesFor(player.GetUUID())
-
-						if len(playerAllies) == 0 {
-							event.CreateMessage(MessageContent("Brak sojuszników", true))
-							return
-						}
-
-						selectMenuUuidDeep := uuid.New().String()
-
-						options := make([]discord.StringSelectMenuOption, 0)
-
-						for _, ally := range playerAllies {
-							options = append(options, discord.NewStringSelectMenuOption(ally.GetName(), ally.GetUUID().String()))
-						}
-
-						Choices = append(Choices, types.DiscordChoice{
-							Id: selectMenuUuidDeep,
-							Select: func(event *events.ComponentInteractionCreate) {
-								selected := event.StringSelectMenuInteractionData().Values
-
-								parsedUuids := make([]uuid.UUID, len(selected))
-
-								for idx, rawUuid := range selected {
-									parsedUuids[idx] = uuid.MustParse(rawUuid)
-								}
-
-								skipTurn := skillTrigger.Flags&types.FLAG_INSTANT_SKILL == 0
-
-								fight.PlayerActions <- types.Action{
-									Event:       types.ACTION_SKILL,
-									Source:      player.GetUUID(),
-									Target:      player.GetUUID(),
-									ConsumeTurn: &skipTurn,
-									Meta:        types.ActionSkillMeta{IsForLevel: true, Lvl: value, Targets: parsedUuids},
-								}
-
-								event.UpdateMessage(messageUpdateClearComponents)
-							},
-						})
-
-						selectMenu := discord.NewStringSelectMenu("chc/"+selectMenuUuidDeep, "Wybierz sojuszników").AddOptions(options...)
-
-						if skillTrigger.Target.MaxTargets >= 0 {
-							selectMenu = selectMenu.WithMaxValues(skillTrigger.Target.MaxTargets)
-						} else {
-							selectMenu = selectMenu.WithMaxValues(len(options))
-						}
-
-						event.UpdateMessage(
-							discord.
-								NewMessageUpdateBuilder().
-								ClearContainerComponents().
-								AddActionRow(selectMenu).
-								Build(),
-						)
-
-						return
-					}
-
-					skillTargets := make([]types.Entity, 0)
-
+				switch skillTrigger.Target.Target {
+				case types.TARGET_ENEMY:
+					targets = fight.GetEnemiesFor(player.GetUUID())
+					placeholder = "Wybierz wrogów"
+					emptyMsg = "Brak przeciwników"
+					setSelfTarget = true
+				case types.TARGET_ALLY:
+					targets = fight.GetAlliesFor(player.GetUUID())
+					placeholder = "Wybierz sojuszników"
+					emptyMsg = "Brak sojuszników"
+					setSelfTarget = true
+				default:
 					if skillTrigger.Target.Target&types.TARGET_SELF != 0 {
-						skillTargets = append(skillTargets, player)
+						targets = append(targets, player)
 					}
-
 					if skillTrigger.Target.Target&types.TARGET_ENEMY != 0 {
-						skillTargets = append(skillTargets, fight.GetEnemiesFor(player.GetUUID())...)
+						targets = append(targets, fight.GetEnemiesFor(player.GetUUID())...)
 					}
-
 					if skillTrigger.Target.Target&types.TARGET_ALLY != 0 {
-						skillTargets = append(skillTargets, fight.GetAlliesFor(player.GetUUID())...)
+						targets = append(targets, fight.GetAlliesFor(player.GetUUID())...)
 					}
+				}
 
-					selectMenuUuidDeep := uuid.New().String()
+				if len(targets) == 0 {
+					return types.Message{Content: emptyMsg}, nil
+				}
 
-					options := make([]discord.StringSelectMenuOption, 0)
-
-					for _, target := range skillTargets {
-						options = append(options, discord.NewStringSelectMenuOption(target.GetName(), target.GetUUID().String()))
-					}
-
-					Choices = append(Choices, types.DiscordChoice{
-						Id: selectMenuUuidDeep,
-						Select: func(event *events.ComponentInteractionCreate) {
-
-							selected := event.StringSelectMenuInteractionData().Values
-
-							parsedUuids := make([]uuid.UUID, len(selected))
-
-							for idx, rawUuid := range selected {
-								parsedUuids[idx] = uuid.MustParse(rawUuid)
-							}
-
-							skipTurn := skillTrigger.Flags&types.FLAG_INSTANT_SKILL == 0
-
-							fight.PlayerActions <- types.Action{
-								Event:       types.ACTION_SKILL,
-								Source:      player.GetUUID(),
-								ConsumeTurn: &skipTurn,
-								Meta:        types.ActionSkillMeta{IsForLevel: true, Lvl: value, Targets: parsedUuids},
-							}
-
-							event.UpdateMessage(messageUpdateClearComponents)
-						},
+				selectMenuUuidDeep := uuid.New().String()
+				selectOpts := make([]types.SelectOption, 0, len(targets))
+				for _, target := range targets {
+					selectOpts = append(selectOpts, types.SelectOption{
+						Label: target.GetName(),
+						Value: target.GetUUID().String(),
 					})
+				}
 
-					selectMenu := discord.NewStringSelectMenu("chc/"+selectMenuUuidDeep, "Wybierz cele").AddOptions(options...)
-
-					if skillTrigger.Target.MaxTargets >= 0 {
-						selectMenu = selectMenu.WithMaxValues(skillTrigger.Target.MaxTargets)
-					} else {
-						selectMenu = selectMenu.WithMaxValues(len(options))
+				World.Choices[selectMenuUuidDeep] = func(selectedTargets string) (types.Message, func()) {
+					rawList := strings.Split(selectedTargets, ",")
+					parsedUuids := make([]uuid.UUID, len(rawList))
+					for idx, rawUuid := range rawList {
+						parsedUuids[idx] = uuid.MustParse(rawUuid)
 					}
 
-					event.UpdateMessage(
-						discord.NewMessageUpdateBuilder().ClearContainerComponents().AddActionRow(selectMenu).Build(),
-					)
+					skipTurn := skillTrigger.Flags&types.FLAG_INSTANT_SKILL == 0
+					action := types.Action{
+						Event:       types.ACTION_SKILL,
+						Source:      player.GetUUID(),
+						ConsumeTurn: &skipTurn,
+						Meta:        types.ActionSkillMeta{IsForLevel: true, Lvl: value, Targets: parsedUuids},
+					}
+					if setSelfTarget {
+						action.Target = player.GetUUID()
+					}
 
-					return
-				},
-			})
+					return types.Message{Content: "Użyto umiejętności!"}, func() {
+						fight.PlayerActions <- action
+					}
+				}
+
+				maxTargets := skillTrigger.Target.MaxTargets
+				if maxTargets < 0 {
+					maxTargets = len(selectOpts)
+				}
+
+				return types.Message{
+					Selects: []types.SelectMenu{{
+						CustomId:    "chc/" + selectMenuUuidDeep,
+						Placeholder: placeholder,
+						Options:     selectOpts,
+						MaxValues:   maxTargets,
+					}},
+				}, nil
+			}
 
 			event.UpdateMessage(discord.
-				NewMessageUpdateBuilder().
-				ClearContainerComponents().
+				NewMessageUpdate().
+				ClearComponents().
 				AddActionRow(discord.
 					NewStringSelectMenu("chc/"+selectMenuUuid, "Wybierz umiejętność").
 					WithMaxValues(1).
 					AddOptions(options...),
-				).
-				Build(),
+				),
 			)
 		case "item":
 			options := make([]discord.StringSelectMenuOption, 0)
@@ -596,8 +491,8 @@ func ComponentHandler(event *events.ComponentInteractionCreate) {
 
 			event.UpdateMessage(
 				discord.
-					NewMessageUpdateBuilder().
-					ClearContainerComponents().
+					NewMessageUpdate().
+					ClearComponents().
 					AddActionRow(
 						discord.
 							NewStringSelectMenu(
@@ -606,8 +501,7 @@ func ComponentHandler(event *events.ComponentInteractionCreate) {
 							).
 							WithMaxValues(1).
 							AddOptions(options...),
-					).
-					Build(),
+					),
 			)
 		case "item/usage":
 			rawItemUuid := event.ComponentInteraction.StringSelectMenuInteractionData().Values[0]
@@ -624,20 +518,18 @@ func ComponentHandler(event *events.ComponentInteractionCreate) {
 						}
 
 						event.CreateMessage(discord.
-							NewMessageCreateBuilder().
-							SetContent("Użyto przedmiotu").
-							SetEphemeral(true).
-							Build(),
+							NewMessageCreate().
+							WithContent("Użyto przedmiotu").
+							WithEphemeral(true),
 						)
 
 						return
 					}
 
 					event.CreateMessage(discord.
-						NewMessageCreateBuilder().
-						SetContent("Nie można użyć tego przedmiotu").
-						SetEphemeral(true).
-						Build(),
+						NewMessageCreate().
+						WithContent("Nie można użyć tego przedmiotu").
+						WithEphemeral(true),
 					)
 
 					return
@@ -664,11 +556,11 @@ func ComponentHandler(event *events.ComponentInteractionCreate) {
 			pageEnd := page * 5
 			store := data.Shops[uuid.MustParse(segments[3])]
 
-			message := discord.NewMessageCreateBuilder()
+			message := discord.NewMessageCreate()
 
-			embed := discord.NewEmbedBuilder()
+			embed := discord.NewEmbed()
 
-			embed.SetTitle("Sklep: " + store.Name)
+			embed = embed.WithTitle("Sklep: " + store.Name)
 
 			var pageStock []*types.WithCount[uuid.UUID]
 
@@ -685,14 +577,14 @@ func ComponentHandler(event *events.ComponentInteractionCreate) {
 
 				productButton := discord.NewPrimaryButton(itemName, "shop/buy/"+segments[3]+"/"+fmt.Sprint(itemIdx))
 
-				embed.AddField(itemName, fmt.Sprintf("Cena: %d", stock.Count), true)
+				embed = embed.AddField(itemName, fmt.Sprintf("Cena: %d", stock.Count), true)
 				productButtons = append(productButtons, productButton)
 			}
 
-			embed.SetFooterTextf("Strona %d/%d", page, (len(store.Stock)/5)+1)
+			embed = embed.WithFooterTextf("Strona %d/%d", page, (len(store.Stock)/5)+1)
 
-			message.AddEmbeds(embed.Build())
-			message.AddActionRow(productButtons...)
+			message = message.AddEmbeds(embed)
+			message = message.AddActionRow(productButtons...)
 
 			prevPageButton := discord.NewPrimaryButton("Poprzednia strona", "shop/show/"+fmt.Sprint(page-1)+"/"+segments[3])
 
@@ -706,61 +598,22 @@ func ComponentHandler(event *events.ComponentInteractionCreate) {
 				nextPageButton = nextPageButton.AsDisabled()
 			}
 
-			message.AddActionRow(prevPageButton, nextPageButton)
+			message = message.AddActionRow(prevPageButton, nextPageButton)
 
-			err := event.CreateMessage(message.Build())
-
-			panic(err)
+			if err := event.CreateMessage(message); err != nil {
+				panic(err)
+			}
 		case "buy":
 			itemIdx, _ := strconv.Atoi(segments[3])
 
-			event.Modal(discord.
-				NewModalCreateBuilder().
-				SetTitle("Kupno").
-				SetCustomID("shop/buy").
-				AddActionRow(
-					discord.NewShortTextInput("shop/buy/"+segments[2]+"/"+fmt.Sprint(itemIdx), "Ilość"),
-				).Build(),
-			)
-		}
-	}
+			modalCustomID := "shop/buy/" + segments[2] + "/" + strconv.Itoa(itemIdx)
+			inputCustomID := "shop/buy/amount"
 
-	if strings.HasPrefix(customId, "t") {
-		segments := strings.Split(customId, "/")
-
-		switch segments[1] {
-		case "join":
-			tUuid := uuid.MustParse(segments[2])
-
-			pl := World.GetPlayer(event.Member().User.ID.String())
-
-			if pl == nil {
-				event.CreateMessage(noCharMessage)
-				return
-			}
-
-			if slices.Contains(World.Tournaments[tUuid].Participants, pl.GetUUID()) {
-				event.CreateMessage(MessageContent("Jesteś już zapisany", true))
-				return
-			}
-
-			World.Tournaments[tUuid].Participants = append(World.Tournaments[tUuid].Participants, pl.GetUUID())
-
-			var playerText string = ""
-
-			if World.Tournaments[tUuid].MaxPlayers == -1 {
-				playerText = fmt.Sprintf("Nieograniczona (%v graczy)", len(World.Tournaments[tUuid].Participants))
-			} else {
-				playerText = fmt.Sprintf("%v/%v", len(World.Tournaments[tUuid].Participants), World.Tournaments[tUuid].MaxPlayers)
-			}
-
-			event.UpdateMessage(discord.NewMessageUpdateBuilder().
-				SetEmbeds(discord.NewEmbedBuilder().
-					SetTitle("Nowy turniej!").
-					SetDescriptionf("Zapisy na turniej `%v` otwarte!", World.Tournaments[tUuid].Name).
-					SetFooterText("Ilość miejsc: " + playerText).
-					Build()).
-				Build(),
+			_ = event.Modal(
+				discord.NewModalCreate(modalCustomID, "Kupno", discord.NewLabel("Ilość",
+					discord.NewShortTextInput(inputCustomID).
+						WithRequired(true).
+						WithMinLength(1))),
 			)
 		}
 	}

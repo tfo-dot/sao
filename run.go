@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/signal"
 	"sao/discord"
+	"sao/types"
 	"sao/world"
 	"syscall"
 )
@@ -20,6 +21,15 @@ func main() {
 	go world.StartClock()
 
 	discord.World = &world
+
+	go func() {
+		for msg := range world.MessageChannel {
+			switch msg.Platform {
+			case types.PlatformDiscord:
+				discord.Outbound <- msg
+			}
+		}
+	}()
 
 	go discord.StartClient()
 

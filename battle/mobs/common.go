@@ -21,6 +21,7 @@ type MobEntity struct {
 	Props           map[string]any
 	Loot            []types.Loot
 	TempSkill       []*types.WithExpire[types.PlayerSkill]
+	UnlocksFloor    string                   `parts:"UnlocksFloor,ignoreEmpty"`
 	PartsActionFunc func(...any) (any, error) `parts:"Action,ignoreEmpty"`
 }
 
@@ -199,7 +200,7 @@ func (m *MobEntity) TriggerTempSkills() {
 func (m *MobEntity) RemoveTempByUUID(uuid uuid.UUID) {
 	for idx, skill := range m.TempSkill {
 		if skill.Value.GetUUID() != uuid {
-			slices.Delete(m.TempSkill, idx, idx+1)
+			_ = slices.Delete(m.TempSkill, idx, idx+1)
 		}
 	}
 }

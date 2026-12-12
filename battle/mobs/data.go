@@ -40,7 +40,7 @@ func GetMobs() map[string]MobEntity {
 			panic(err)
 		}
 
-		vm, err := parts.GetVMWithSource(string(code))
+		vm, err := parts.GetVMWithSource(string(code), "./")
 
 		if err != nil {
 			panic(err)
@@ -83,6 +83,20 @@ func GetMobs() map[string]MobEntity {
 		} else {
 			mobEntity.Stats[types.STAT_HP] = val.(int)
 			mobEntity.HP = val.(int)
+		}
+
+		if vm.Enviroment.Has("RTLoot") {
+			if lootList, err := saoParts.FetchVal(vm, "Loot"); err != nil {
+				panic(err)
+			} else {
+				for _, rawLoot := range lootList.([]any) {
+					lootMap := rawLoot.(map[string]any)
+					mobEntity.Loot = append(mobEntity.Loot, types.Loot{
+						Type:  types.LootType(lootMap["RTType"].(int)),
+						Count: lootMap["RTCount"].(int),
+					})
+				}
+			}
 		}
 
 		mobs[mobEntity.Id] = mobEntity

@@ -11,7 +11,7 @@ let Stats = |> AP: 20, AD: 10,  SPD: 5 <|
 
 let Effects = [
   |>
-  Trigger: |> Type: TRIGGER_PASSIVE, Event: APPLY_CROWD_CONTROL <|,
+  Trigger: |> Type: TRIGGER_PASSIVE, Event: TRIGGER_APPLY_CROWD_CONTROL <|,
   UUID: ReservedUIDs[1],
   Execute: fun (owner, target, fightInstance, meta) {
     let healValue = (PercentOf(GetStat(owner, STAT_AD), 15)) + (PercentOf(GetStat(owner, STAT_AP), 15))

@@ -9,6 +9,7 @@ import (
 	"sao/types"
 	"sao/utils"
 	"sao/world/party"
+	"slices"
 	"strconv"
 
 	"github.com/google/uuid"
@@ -32,13 +33,39 @@ type PartialParty struct {
 	MembersCount int
 }
 
+type UserAccount struct {
+	DiscordId    string
+	//It's used for mentions but probably should be used with combination of user name like @name,
+	TelegramId   string
+	LastPlatform types.UserPlatform
+}
+
 type PlayerMeta struct {
-	OwnUUID       uuid.UUID
-	UserID        string
-	FightInstance *uuid.UUID
-	Party         *PartialParty
-	Transaction   *uuid.UUID
-	WaitToHeal    bool
+	OwnUUID        uuid.UUID
+	Account        UserAccount
+	FightInstance  *uuid.UUID
+	Party          *PartialParty
+	Transaction    *uuid.UUID
+	Location       *types.Location
+	UnlockedFloors []string
+	WaitToHeal     bool
+}
+
+func (pM *PlayerMeta) HasFloorUnlocked(floor types.Floor) bool {
+	if floor.Unlocked {
+		return true
+	}
+
+	return slices.Contains(pM.UnlockedFloors, floor.Name)
+}
+
+func (pM *PlayerMeta) UnlockFloor(floorName string) bool {
+	if floorName == "" || slices.Contains(pM.UnlockedFloors, floorName) {
+		return false
+	}
+
+	pM.UnlockedFloors = append(pM.UnlockedFloors, floorName)
+	return true
 }
 
 func (pM *PlayerMeta) Serialize() map[string]any {
@@ -48,10 +75,22 @@ func (pM *PlayerMeta) Serialize() map[string]any {
 		party = pM.Party.UUID.String()
 	}
 
+	pLoc := data.PlayerDefaults.Location
+
+	if pM.Location != nil {
+		pLoc = []string{pM.Location.Floor, pM.Location.Name}
+	}
+
 	return map[string]any{
-		"uuid":  pM.OwnUUID.String(),
-		"uid":   pM.UserID,
-		"party": party,
+		"uuid":           pM.OwnUUID.String(),
+		"party":          party,
+		"location":       pLoc,
+		"unlockedFloors": pM.UnlockedFloors,
+		"account": map[string]any{
+			"telegramid":   pM.Account.TelegramId,
+			"discordId":    pM.Account.DiscordId,
+			"lastplatform": pM.Account.LastPlatform,
+		},
 	}
 }
 
@@ -101,22 +140,22 @@ func DeserializeDefaultStats(data map[string]any) map[types.Stat]int {
 	return tempMap
 }
 
-func Deserialize(data map[string]any) *Player {
+func Deserialize(raw map[string]any) *Player {
 	return &Player{
-		data["name"].(string),
+		raw["name"].(string),
 		PlayerXP{
-			Level: int(data["xp"].([]any)[0].(float64)),
-			Exp:   int(data["xp"].([]any)[1].(float64)),
+			Level: int(raw["xp"].([]any)[0].(float64)),
+			Exp:   int(raw["xp"].([]any)[1].(float64)),
 		},
 		PlayerStats{
-			HP:          int(data["stats"].(map[string]any)["hp"].(float64)),
-			Effects:     DeserializeEffects(data["stats"].(map[string]any)["effects"].([]any)),
-			CurrentMana: int(data["stats"].(map[string]any)["current_mana"].(float64)),
+			HP:          int(raw["stats"].(map[string]any)["hp"].(float64)),
+			Effects:     DeserializeEffects(raw["stats"].(map[string]any)["effects"].([]any)),
+			CurrentMana: int(raw["stats"].(map[string]any)["current_mana"].(float64)),
 		},
-		*DeserializeMeta(data["meta"].(map[string]any)),
-		inventory.DeserializeInventory(data["inventory"].(map[string]any)),
-		DeserializeLevelStats(data["level_stats"].(map[string]any)),
-		DeserializeDefaultStats(data["default_stats"].(map[string]any)),
+		*DeserializeMeta(raw["meta"].(map[string]any)),
+		inventory.DeserializeInventory(raw["inventory"].(map[string]any)),
+		DeserializeLevelStats(raw["level_stats"].(map[string]any)),
+		DeserializeDefaultStats(raw["default_stats"].(map[string]any)),
 	}
 }
 
@@ -140,21 +179,63 @@ func DeserializeEffects(data []any) []types.ActionEffect {
 	return temp
 }
 
-func DeserializeMeta(data map[string]any) *PlayerMeta {
+func DeserializeMeta(raw map[string]any) *PlayerMeta {
 	var partyTemp *PartialParty = nil
 
-	if data["party"] != "" {
-		//TODO fetch party? XDDD
+	if raw["party"] != "" {
+		//TODO fetch party?
 		partyTemp = &PartialParty{
-			Role: party.None, UUID: uuid.MustParse(data["party"].(string)), MembersCount: 0,
+			Role: party.None, UUID: uuid.MustParse(raw["party"].(string)), MembersCount: 0,
+		}
+	}
+
+	pLoc := data.FloorMap.FindLocation(func(l types.Location) bool {
+		if lArr, ok :=
+			raw["location"].([]any); ok && len(lArr) == 2 {
+			return l.Name == lArr[1] && l.Floor == lArr[0]
+		} else {
+			return l.Name == data.PlayerDefaults.Location[1] && l.Floor == data.PlayerDefaults.Location[0]
+		}
+	})
+
+	var account UserAccount = UserAccount{}
+
+	if rawAcc, ok := raw["account"].(map[string]any); ok {
+		account.DiscordId = rawAcc["discordId"].(string)
+		account.TelegramId = rawAcc["telegramid"].(string)
+		account.LastPlatform = types.UserPlatform(rawAcc["lastplatform"].(float64))
+	} else {
+		account.DiscordId = raw["uid"].(string)
+		account.LastPlatform = types.PlatformDiscord
+	}
+
+	unlockedFloors := make([]string, 0)
+	if rawFloors, ok := raw["unlockedFloors"].([]any); ok {
+		for _, f := range rawFloors {
+			if fName, ok := f.(string); ok && fName != "" {
+				unlockedFloors = append(unlockedFloors, fName)
+			}
 		}
 	}
 
 	return &PlayerMeta{
-		OwnUUID: uuid.MustParse(data["uuid"].(string)),
-		UserID:  data["uid"].(string),
-		Party:   partyTemp,
+		OwnUUID:        uuid.MustParse(raw["uuid"].(string)),
+		Party:          partyTemp,
+		Location:       pLoc,
+		UnlockedFloors: unlockedFloors,
+		Account:        account,
 	}
+}
+
+func (p *Player) FormatMention(plat types.UserPlatform) string {
+	switch plat {
+	case types.PlatformDiscord:
+		return fmt.Sprintf("<@%s>", p.Meta.Account.DiscordId)
+	case types.PlatformTelegram:
+		return fmt.Sprintf("[%s](tg://user?id=%s)", p.Name, p.Meta.Account.TelegramId)
+	}
+
+	return ""
 }
 
 func (p *Player) AppendTempSkill(skill types.WithExpire[types.PlayerSkill]) {
@@ -207,10 +288,20 @@ func (p *Player) DamageShields(dmg int) int {
 	return leftover
 }
 
+func (p *Player) GetUnlockedFloorCount() int {
+	unlocked := 0
+	for _, floor := range data.FloorMap {
+		if floor.CountsAsUnlocked && p.Meta.HasFloorUnlocked(floor) {
+			unlocked++
+		}
+	}
+	return unlocked
+}
+
 func (p *Player) AddEXP(value int) {
 	p.XP.Exp += value
 
-	maxLevel := (data.FloorMap.GetUnlockedFloorCount() * 5) - 1
+	maxLevel := (p.GetUnlockedFloorCount() * 5) - 1
 
 	if p.XP.Level >= maxLevel {
 		p.XP.Level = maxLevel
@@ -525,10 +616,6 @@ func (p *Player) GetLvlSkill(lvl int) types.PlayerSkill {
 	return skill.Skill
 }
 
-func (p *Player) GetUID() string {
-	return p.Meta.UserID
-}
-
 func (p *Player) GetLvlCD(lvl int) int {
 	return p.Inventory.LevelSkills[lvl].CD
 }
@@ -827,6 +914,10 @@ func (p *Player) GetSkillPath() types.SkillPath {
 }
 
 func NewPlayer(name string, uid string) Player {
+	pLoc := data.FloorMap.FindLocation(func(l types.Location) bool {
+		return l.Name == data.PlayerDefaults.Location[1] && l.Floor == data.PlayerDefaults.Location[0]
+	})
+
 	return Player{
 		name,
 		PlayerXP{Level: 1},
@@ -836,8 +927,13 @@ func NewPlayer(name string, uid string) Player {
 			CurrentMana: data.PlayerDefaults.Stats[types.STAT_MANA],
 		},
 		PlayerMeta{
-			OwnUUID: uuid.New(),
-			UserID:  uid,
+			OwnUUID:        uuid.New(),
+			Location:       pLoc,
+			UnlockedFloors: make([]string, 0),
+			Account: UserAccount{
+				DiscordId:    uid,
+				LastPlatform: types.PlatformDiscord,
+			},
 		},
 		inventory.GetDefaultInventory(),
 		data.PlayerDefaults.Level,

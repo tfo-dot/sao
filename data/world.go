@@ -25,7 +25,7 @@ func GetWorldConfig() WorldConfigStruct {
 		panic(err)
 	}
 
-	vm, err := parts.GetVMWithSource(string(code))
+	vm, err := parts.GetVMWithSource(string(code), "./")
 
 	if err != nil {
 		panic(err)

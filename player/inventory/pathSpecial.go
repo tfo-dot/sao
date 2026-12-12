@@ -5,7 +5,6 @@ import (
 	"sao/types"
 	"sao/utils"
 
-	"github.com/disgoorg/disgo/discord"
 	"github.com/google/uuid"
 )
 
@@ -68,7 +67,7 @@ func (skill SPC_LVL_1) UpgradableExecute(owner types.PlayerEntity, target types.
 
 	fightInstance.SendMessage(
 		fightInstance.GetChannelId(),
-		discord.NewMessageCreateBuilder().SetContentf("Zwiększono statystykę %s o %d%% na %d tur", types.StatToString[randomStat], baseIncrease, baseDuration).Build(),
+		types.Message{Content: fmt.Sprintf("Zwiększono statystykę %s o %d%% na %d tur", types.StatToString[randomStat], baseIncrease, baseDuration)},
 		false,
 	)
 
@@ -443,7 +442,7 @@ func (skill SPC_LVL_5_EFFECT) GetTrigger() types.Trigger {
 	return types.Trigger{Type: types.TRIGGER_PASSIVE, Event: types.TRIGGER_ATTACK_BEFORE}
 }
 
-func (skill SPC_LVL_5) UpgradableExecute(owner types.PlayerEntity, target types.Entity, fightInstance types.FightInstance, meta interface{}) interface{} {
+func (skill SPC_LVL_5) UpgradableExecute(owner types.PlayerEntity, target types.Entity, fightInstance types.FightInstance, meta any) any {
 	spdReduction := owner.GetStat(types.STAT_SPD) - owner.GetDefaultStat(types.STAT_SPD)
 
 	fightInstance.HandleAction(types.Action{
@@ -459,7 +458,7 @@ func (skill SPC_LVL_5) UpgradableExecute(owner types.PlayerEntity, target types.
 
 	fightInstance.SendMessage(
 		fightInstance.GetChannelId(),
-		discord.NewMessageCreateBuilder().SetContentf("Zwiększenie obrażeń wynosi %d", spdReduction).Build(),
+		types.Message{Content: fmt.Sprintf("Zwiększenie obrażeń wynosi %d", spdReduction)},
 		false,
 	)
 
