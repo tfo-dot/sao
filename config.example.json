@@ -1,5 +1,6 @@
 {
   "Token": "<Discord bot token>",
+  "TelegramToken": "<Telegram bot token (optional)>",
   "Owner": "<Owner discord ID>",
   "BackupLocation": "<Location for backups>",
   "GameDataLocation": "<Location of game metadata, mobs, floors, npc etc>",

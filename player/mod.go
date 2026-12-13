@@ -3,6 +3,7 @@ package player
 import (
 	"errors"
 	"fmt"
+	"html"
 	"sao/base"
 	"sao/data"
 	"sao/player/inventory"
@@ -38,6 +39,16 @@ type UserAccount struct {
 	//It's used for mentions but probably should be used with combination of user name like @name,
 	TelegramId   string
 	LastPlatform types.UserPlatform
+}
+
+func (u UserAccount) IDFor(plat types.UserPlatform) string {
+	switch plat {
+	case types.PlatformDiscord:
+		return u.DiscordId
+	case types.PlatformTelegram:
+		return u.TelegramId
+	}
+	return ""
 }
 
 type PlayerMeta struct {
@@ -232,7 +243,7 @@ func (p *Player) FormatMention(plat types.UserPlatform) string {
 	case types.PlatformDiscord:
 		return fmt.Sprintf("<@%s>", p.Meta.Account.DiscordId)
 	case types.PlatformTelegram:
-		return fmt.Sprintf("[%s](tg://user?id=%s)", p.Name, p.Meta.Account.TelegramId)
+		return fmt.Sprintf(`<a href="tg://user?id=%s">%s</a>`, p.Meta.Account.TelegramId, html.EscapeString(p.Name))
 	}
 
 	return ""
@@ -914,9 +925,23 @@ func (p *Player) GetSkillPath() types.SkillPath {
 }
 
 func NewPlayer(name string, uid string) Player {
+	return NewPlayerForPlatform(name, uid, types.PlatformDiscord)
+}
+
+func NewPlayerForPlatform(name string, uid string, platform types.UserPlatform) Player {
 	pLoc := data.FloorMap.FindLocation(func(l types.Location) bool {
 		return l.Name == data.PlayerDefaults.Location[1] && l.Floor == data.PlayerDefaults.Location[0]
 	})
+
+	account := UserAccount{
+		LastPlatform: platform,
+	}
+	switch platform {
+	case types.PlatformDiscord:
+		account.DiscordId = uid
+	case types.PlatformTelegram:
+		account.TelegramId = uid
+	}
 
 	return Player{
 		name,
@@ -930,10 +955,7 @@ func NewPlayer(name string, uid string) Player {
 			OwnUUID:        uuid.New(),
 			Location:       pLoc,
 			UnlockedFloors: make([]string, 0),
-			Account: UserAccount{
-				DiscordId:    uid,
-				LastPlatform: types.PlatformDiscord,
-			},
+			Account:        account,
 		},
 		inventory.GetDefaultInventory(),
 		data.PlayerDefaults.Level,

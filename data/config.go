@@ -9,6 +9,7 @@ var Config AppConfig = ReadConfig()
 
 type AppConfig struct {
 	Token            string
+	TelegramToken    string
 	Owner            string
 	BackupLocation   string
 	GameDataLocation string

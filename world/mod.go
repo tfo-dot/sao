@@ -2,6 +2,7 @@ package world
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"sao/battle"
@@ -21,11 +22,17 @@ import (
 
 type ChoiceCallback func(value string) (types.Message, func())
 
+type LinkToken struct {
+	PlayerUUID uuid.UUID
+	ExpiresAt  time.Time
+}
+
 type World struct {
 	Players        map[uuid.UUID]*player.Player
 	Fights         map[uuid.UUID]*battle.Fight
 	Parties        map[uuid.UUID]*party.Party
 	Choices        map[string]ChoiceCallback
+	LinkTokens     map[string]LinkToken
 	MessageChannel chan types.OutbundMessage
 }
 
@@ -35,11 +42,53 @@ func CreateWorld() World {
 		make(map[uuid.UUID]*battle.Fight),
 		make(map[uuid.UUID]*party.Party),
 		make(map[string]ChoiceCallback),
+		make(map[string]LinkToken),
 		make(chan types.OutbundMessage, 50),
 	}
 }
 
-func (w *World) PlayerFight(pUuid uuid.UUID, location *types.Location, threadId string, mobId string, mobCount int) {
+func (w *World) CreateLinkToken(pUuid uuid.UUID) string {
+	code := strings.ToUpper(uuid.NewString()[:6])
+	w.LinkTokens[code] = LinkToken{
+		PlayerUUID: pUuid,
+		ExpiresAt:  time.Now().Add(10 * time.Minute),
+	}
+	return code
+}
+
+func (w *World) RedeemLinkToken(code string, platform types.UserPlatform, uid string) (*player.Player, error) {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	tok, ok := w.LinkTokens[code]
+	if !ok {
+		return nil, errors.New("nieprawidłowy kod linkowania")
+	}
+	delete(w.LinkTokens, code)
+
+	if time.Now().After(tok.ExpiresAt) {
+		return nil, errors.New("kod linkowania wygasł")
+	}
+
+	if existing := w.GetPlayerByPlatform(platform, uid); existing != nil {
+		return nil, errors.New("to konto jest już powiązane z inną postacią")
+	}
+
+	pl, ok := w.Players[tok.PlayerUUID]
+	if !ok {
+		return nil, errors.New("nie znaleziono postaci")
+	}
+
+	switch platform {
+	case types.PlatformDiscord:
+		pl.Meta.Account.DiscordId = uid
+	case types.PlatformTelegram:
+		pl.Meta.Account.TelegramId = uid
+	}
+	pl.Meta.Account.LastPlatform = platform
+
+	return pl, nil
+}
+
+func (w *World) PlayerFight(pUuid uuid.UUID, location *types.Location, threadId string, mobId string, mobCount int, platform types.UserPlatform) {
 	playerObj := w.Players[pUuid]
 
 	entityMap := make(battle.EntityMap)
@@ -64,7 +113,7 @@ func (w *World) PlayerFight(pUuid uuid.UUID, location *types.Location, threadId 
 		Entities:       entityMap,
 		MessageChannel: w.MessageChannel,
 		Location:       location,
-		Meta:           &battle.FightMeta{ThreadId: threadId, Platform: types.PlatformDiscord},
+		Meta:           &battle.FightMeta{ThreadId: threadId, Platform: platform},
 	}
 
 	fight.Init()
@@ -75,12 +124,12 @@ func (w *World) PlayerFight(pUuid uuid.UUID, location *types.Location, threadId 
 
 	for _, entity := range fight.Entities {
 		if entity.Entity.GetFlags()&types.ENTITY_AUTO == 0 {
-			mentionString.WriteString(fmt.Sprintf("%v, ", entity.Entity.(*player.Player).FormatMention(types.PlatformDiscord)))
+			mentionString.WriteString(fmt.Sprintf("%v, ", entity.Entity.(*player.Player).FormatMention(platform)))
 		}
 	}
 
 	w.MessageChannel <- types.OutbundMessage{
-		Platform: types.PlatformDiscord,
+		Platform: platform,
 		Message: types.Message{
 			Content: mentionString.String()[:len(mentionString.String())-2],
 		},
@@ -93,7 +142,7 @@ func (w *World) PlayerFight(pUuid uuid.UUID, location *types.Location, threadId 
 	go w.ListenForFight(fightUUID)
 }
 
-func (w *World) PlayerSearch(pUuid uuid.UUID, threadId string) (*types.Message, func()) {
+func (w *World) PlayerSearch(pUuid uuid.UUID, threadId string, platform types.UserPlatform) (*types.Message, func()) {
 	player := w.Players[pUuid]
 	location := player.Meta.Location
 
@@ -106,7 +155,7 @@ func (w *World) PlayerSearch(pUuid uuid.UUID, threadId string) (*types.Message, 
 
 		if enemy.MinNum == enemy.MaxNum {
 			return &types.Message{Content: "Szukanie..."}, func() {
-				w.PlayerFight(pUuid, location, threadId, enemy.Enemy, enemy.MinNum)
+				w.PlayerFight(pUuid, location, threadId, enemy.Enemy, enemy.MinNum, platform)
 			}
 		}
 
@@ -122,7 +171,7 @@ func (w *World) PlayerSearch(pUuid uuid.UUID, threadId string) (*types.Message, 
 			choice, _ := strconv.Atoi(choiceRaw)
 
 			return types.Message{Content: "Wybrano " + choiceRaw + " przeciwników!"}, func() {
-				w.PlayerFight(pUuid, location, threadId, enemy.Enemy, choice)
+				w.PlayerFight(pUuid, location, threadId, enemy.Enemy, choice, platform)
 			}
 		}
 
@@ -152,7 +201,7 @@ func (w *World) PlayerSearch(pUuid uuid.UUID, threadId string) (*types.Message, 
 
 		if enemy.MinNum == enemy.MaxNum {
 			return types.Message{Content: "Wybrano przeciwnika - " + mobs.Mobs[enemy.Enemy].Name}, func() {
-				w.PlayerFight(pUuid, location, threadId, enemy.Enemy, enemy.MinNum)
+				w.PlayerFight(pUuid, location, threadId, enemy.Enemy, enemy.MinNum, platform)
 			}
 		}
 
@@ -172,7 +221,7 @@ func (w *World) PlayerSearch(pUuid uuid.UUID, threadId string) (*types.Message, 
 			count, _ := strconv.Atoi(raw)
 
 			return types.Message{Content: "Wybrano " + raw + " przeciwników!"}, func() {
-				w.PlayerFight(pUuid, location, threadId, enemy.Enemy, count)
+				w.PlayerFight(pUuid, location, threadId, enemy.Enemy, count, platform)
 			}
 		}
 
@@ -331,7 +380,7 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 				}
 
 				w.MessageChannel <- types.OutbundMessage{
-					Platform:  types.PlatformDiscord,
+					Platform:  fight.Meta.Platform,
 					ChannelId: channelId,
 					Message: types.Message{
 						Embeds: []types.Embed{
@@ -465,7 +514,7 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 				wonSideText += fmt.Sprintf("%v", entity.GetName())
 
 				if entity.GetFlags()&types.ENTITY_AUTO == 0 {
-					wonSideText += fmt.Sprintf(" (%v)", entity.(*player.Player).FormatMention(types.PlatformDiscord))
+					wonSideText += fmt.Sprintf(" (%v)", entity.(*player.Player).FormatMention(fight.Meta.Platform))
 				}
 
 				wonSideText += fmt.Sprintf(" (%v/%v HP)\n", entity.GetCurrentHP(), entity.GetStat(types.STAT_HP))
@@ -500,7 +549,7 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 			}
 
 			w.MessageChannel <- types.OutbundMessage{
-				Platform:  types.PlatformDiscord,
+				Platform:  fight.Meta.Platform,
 				ChannelId: channelId,
 				Message: types.Message{
 					Embeds: []types.Embed{
@@ -524,7 +573,7 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 			for _, entity := range oneSide {
 				oneSideText.WriteString(fmt.Sprintf("%v", entity.GetName()))
 				if entity.GetFlags()&types.ENTITY_AUTO == 0 {
-					oneSideText.WriteString(fmt.Sprintf(" (%v)", entity.(*player.Player).FormatMention(types.PlatformDiscord)))
+					oneSideText.WriteString(fmt.Sprintf(" (%v)", entity.(*player.Player).FormatMention(fight.Meta.Platform)))
 				}
 
 				oneSideText.WriteString("\n")
@@ -536,14 +585,14 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 				otherSideText.WriteString(fmt.Sprintf("%v", entity.GetName()))
 
 				if entity.GetFlags()&types.ENTITY_AUTO == 0 {
-					otherSideText.WriteString(fmt.Sprintf(" (%v)", entity.(*player.Player).FormatMention(types.PlatformDiscord)))
+					otherSideText.WriteString(fmt.Sprintf(" (%v)", entity.(*player.Player).FormatMention(fight.Meta.Platform)))
 				}
 
 				otherSideText.WriteString("\n")
 			}
 
 			w.MessageChannel <- types.OutbundMessage{
-				Platform:  types.PlatformDiscord,
+				Platform:  fight.Meta.Platform,
 				ChannelId: channelId,
 				Message: types.Message{
 					Content: "Walka się rozpoczyna!",
@@ -605,10 +654,10 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 					}
 
 					w.MessageChannel <- types.OutbundMessage{
-						Platform:  types.PlatformDiscord,
+						Platform:  fight.Meta.Platform,
 						ChannelId: channelId,
 						Message: types.Message{
-							Content: fmt.Sprintf("%v jest zmuszony do ataku! Pomijamy turę!", player.FormatMention(types.PlatformDiscord)),
+							Content: fmt.Sprintf("%v jest zmuszony do ataku! Pomijamy turę!", player.FormatMention(fight.Meta.Platform)),
 						},
 					}
 
@@ -616,15 +665,17 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 				}
 			}
 
+			targetUserID := player.Meta.Account.IDFor(fight.Meta.Platform)
+
 			attackButton := types.Button{Label: "Atak",
-				CustomID: fmt.Sprintf("f/attack/%s", player.Meta.Account.DiscordId),
+				CustomID: fmt.Sprintf("f/attack/%s", targetUserID),
 				Style:    types.ButtonPrimary,
 				Disabled: !player.CanAttack(),
 			}
 
 			defendButton := types.Button{
 				Label:    "Obrona",
-				CustomID: fmt.Sprintf("f/defend/%s", player.Meta.Account.DiscordId),
+				CustomID: fmt.Sprintf("f/defend/%s", targetUserID),
 				Style:    types.ButtonPrimary,
 				Disabled: !player.CanDefend(),
 			}
@@ -638,7 +689,7 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 			}
 			skillButton := types.Button{
 				Label:    "Skill",
-				CustomID: fmt.Sprintf("f/skill/%s", player.Meta.Account.DiscordId),
+				CustomID: fmt.Sprintf("f/skill/%s", targetUserID),
 				Style:    types.ButtonPrimary,
 				Disabled: filteredSkillsCount == 0,
 			}
@@ -652,23 +703,23 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 			}
 			itemButton := types.Button{
 				Label:    "Przedmiot",
-				CustomID: fmt.Sprintf("f/item/%s", player.Meta.Account.DiscordId),
+				CustomID: fmt.Sprintf("f/item/%s", targetUserID),
 				Style:    types.ButtonPrimary,
 				Disabled: filteredItemsCount == 0,
 			}
 
 			escapeButton := types.Button{
 				Label:    "Ucieczka",
-				CustomID: fmt.Sprintf("f/escape/%s", player.Meta.Account.DiscordId),
+				CustomID: fmt.Sprintf("f/escape/%s", targetUserID),
 				Style:    types.ButtonDanger,
 			}
 
 			w.MessageChannel <- types.OutbundMessage{
-				Platform: types.PlatformDiscord,
+				Platform: fight.Meta.Platform,
 				Message: types.Message{
 					Embeds: []types.Embed{{
 						Title:       "Czas na turę!",
-						Description: fmt.Sprintf("Kolej %s!", player.FormatMention(types.PlatformDiscord)),
+						Description: fmt.Sprintf("Kolej %s!", player.FormatMention(fight.Meta.Platform)),
 						Author:      player.Name,
 					}},
 					Buttons: []types.Button{attackButton, defendButton, skillButton, itemButton, escapeButton},
@@ -684,7 +735,7 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 			delete(fight.Entities, entityUuid)
 
 			w.MessageChannel <- types.OutbundMessage{
-				Platform:  types.PlatformDiscord,
+				Platform:  fight.Meta.Platform,
 				ChannelId: channelId,
 				Message: types.Message{
 					Embeds: []types.Embed{
@@ -704,7 +755,7 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 			delete(fight.Entities, entityUuid)
 
 			w.MessageChannel <- types.OutbundMessage{
-				Platform:  types.PlatformDiscord,
+				Platform:  fight.Meta.Platform,
 				ChannelId: channelId,
 				Message: types.Message{
 					Embeds: []types.Embed{
@@ -722,7 +773,7 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 			temp := fight.Entities[entityUuid].Entity
 
 			w.MessageChannel <- types.OutbundMessage{
-				Platform:  types.PlatformDiscord,
+				Platform:  fight.Meta.Platform,
 				ChannelId: channelId,
 				Message: types.Message{
 					Embeds: []types.Embed{
@@ -758,9 +809,20 @@ func (w *World) DeregisterFight(uuid uuid.UUID) {
 }
 
 func (w *World) GetPlayer(uid string) *player.Player {
+	return w.GetPlayerByPlatform(types.PlatformDiscord, uid)
+}
+
+func (w *World) GetPlayerByPlatform(platform types.UserPlatform, uid string) *player.Player {
 	for _, pl := range w.Players {
-		if pl.Meta.Account.DiscordId == uid {
-			return pl
+		switch platform {
+		case types.PlatformDiscord:
+			if pl.Meta.Account.DiscordId == uid {
+				return pl
+			}
+		case types.PlatformTelegram:
+			if pl.Meta.Account.TelegramId == uid {
+				return pl
+			}
 		}
 	}
 

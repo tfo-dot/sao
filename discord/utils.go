@@ -12,6 +12,17 @@ var DISCORD_COMMANDS = []discord.ApplicationCommandCreate{
 		Description: "Pokaż dostępne piętra i lokacje",
 	},
 	discord.SlashCommandCreate{
+		Name:        "link",
+		Description: "Połącz konto Discord z Telegramem",
+		Options: []discord.ApplicationCommandOption{
+			discord.ApplicationCommandOptionString{
+				Name:        "kod",
+				Description: "Kod wygenerowany na Telegramie",
+				Required:    false,
+			},
+		},
+	},
+	discord.SlashCommandCreate{
 		Name:        "travel",
 		Description: "Podróżuj do wybranej lokacji",
 		Options: []discord.ApplicationCommandOption{

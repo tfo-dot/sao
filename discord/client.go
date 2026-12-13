@@ -101,12 +101,29 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 		}
 	}
 
-	if interactionData.CommandName() != "create" && interactionData.CommandName() != "turniej" && interactionData.CommandName() != "pomoc" && interactionData.CommandName() != "mapa" && playerChar == nil {
+	if interactionData.CommandName() != "create" && interactionData.CommandName() != "pomoc" && interactionData.CommandName() != "mapa" && interactionData.CommandName() != "link" && playerChar == nil {
 		event.CreateMessage(noCharMessage)
 		return
 	}
 
 	switch interactionData.CommandName() {
+	case "link":
+		if code, ok := interactionData.OptString("kod"); ok && code != "" {
+			pl, err := World.RedeemLinkToken(code, types.PlatformDiscord, user.ID.String())
+			if err != nil {
+				event.CreateMessage(MessageContent("Błąd: "+err.Error(), true))
+				return
+			}
+			event.CreateMessage(MessageContent("Połączono konto z postacią "+pl.GetName()+"!", true))
+			return
+		}
+		if playerChar == nil {
+			event.CreateMessage(MessageContent("Nie masz jeszcze postaci. Użyj `/create` lub podaj kod: `/link kod:<kod>`.", true))
+			return
+		}
+		code := World.CreateLinkToken(playerChar.GetUUID())
+		event.CreateMessage(MessageContent(fmt.Sprintf("Twój kod linkowania: `%s`\nWpisz `/link %s` na Telegramie (ważny 10 min).", code, code), true))
+		return
 	case "pomoc":
 		event.CreateMessage(helpMessage)
 		return
@@ -572,7 +589,7 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 			return
 		}
 
-		msg, after := World.PlayerSearch(playerChar.GetUUID(), threadId)
+		msg, after := World.PlayerSearch(playerChar.GetUUID(), threadId, types.PlatformDiscord)
 		if msg == nil {
 			event.CreateMessage(MessageContent("Nie można teraz szukać...", true))
 			return
