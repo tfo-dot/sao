@@ -1,10 +1,12 @@
 package discord
 
 import (
+	"fmt"
 	"sao/types"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/snowflake/v2"
 )
 
 func renderEmbed(e types.Embed) discord.Embed {
@@ -131,10 +133,53 @@ func RenderMessageUpdate(msg types.Message) discord.MessageUpdate {
 
 var Outbound = make(chan types.OutbundMessage, 50)
 
+type discordTrackedMsg struct {
+	channelID snowflake.ID
+	messageID snowflake.ID
+}
+
 func worldMessageListener() {
 	bufferManager := NewMessageBufferManager(500 * time.Millisecond)
+	tracked := make(map[string]discordTrackedMsg)
 
 	for msg := range Outbound {
+		if msg.UpdateKey != "" {
+			if ref, ok := tracked[msg.UpdateKey]; ok {
+				_, err := (*Client).Rest.UpdateMessage(ref.channelID, ref.messageID, RenderMessageUpdate(msg.Message))
+				if err == nil {
+					if msg.FinalizeUpdate {
+						delete(tracked, msg.UpdateKey)
+					}
+					continue
+				}
+				delete(tracked, msg.UpdateKey)
+			}
+
+			targetChannelID := snowflake.MustParse(msg.ChannelId)
+			if msg.DM {
+				ch, err := (*Client).Rest.CreateDMChannel(targetChannelID)
+				if err != nil {
+					fmt.Println("discord: error creating DM channel:", err)
+					continue
+				}
+				targetChannelID = ch.ID()
+			}
+
+			created, err := (*Client).Rest.CreateMessage(targetChannelID, RenderMessageCreate(msg.Message))
+			if err != nil {
+				fmt.Println("discord: error creating tracked message:", err)
+				continue
+			}
+
+			if !msg.FinalizeUpdate {
+				tracked[msg.UpdateKey] = discordTrackedMsg{
+					channelID: targetChannelID,
+					messageID: created.ID,
+				}
+			}
+			continue
+		}
+
 		bufferManager.Add(DiscordMessageStruct{
 			ChannelID:      msg.ChannelId,
 			MessageContent: RenderMessageCreate(msg.Message),

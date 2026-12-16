@@ -17,7 +17,7 @@ var END_LVL_1 = SkillDef{
 	Description: "Otrzymujesz tarczę o wartości 10 na jedną turę",
 	Upgrades: []types.PlayerSkillUpgrade{
 		{Id: "Cooldown", Description: "Zmniejsza czas odnowienia o 1 turę"},
-		{Id: "Damage", Description: "Zwiększa wartość tarczy do 20 + 3%HP + 2%ATK"},
+		{Id: "Damage", Description: "Zwiększa wartość tarczy do 20 + 3% HP + 2% AD"},
 		{Id: "Duration", Description: "Zwiększa czas trwania o 1 turę"},
 	},
 	DescriptionFunc: func(upgrades int) string {
@@ -25,14 +25,14 @@ var END_LVL_1 = SkillDef{
 		baseDuration := 1
 
 		if HasUpgrade(upgrades, 1) {
-			baseIncrease = "20 + 3%HP + 2%ATK"
+			baseIncrease = "20 + 3% HP + 2% AD"
 		}
 
 		if HasUpgrade(upgrades, 2) {
 			baseDuration = 2
 		}
 
-		return fmt.Sprintf("Otrzymujesz tarczę o wartości %s na %d tur", baseIncrease, baseDuration)
+		return fmt.Sprintf("Otrzymujesz tarczę o wartości %s na %d tur(y)", baseIncrease, baseDuration)
 	},
 	CooldownFunc: func(upgrades int, base int) int {
 		if HasUpgrade(upgrades, 1) {
@@ -86,7 +86,7 @@ var END_LVL_2 = SkillDef{
 					owner.SetLevelStat(types.STAT_HP, owner.GetLevelStat(types.STAT_HP)+5)
 				},
 			},
-			Description: "Zwiększa zdrowie otrzymywane co poziom o dodatkowe 5 (łączenie 10)",
+			Description: "Zwiększa zdrowie otrzymywane co poziom o dodatkowe 5 (łącznie 10)",
 		},
 		{Id: "DEFIncrease", Description: "Otrzymujesz 1% dodatkowego HP jako pancerz"},
 		{Id: "RESIncrease", Description: "Otrzymujesz 1% dodatkowego HP jako odporność na magię"},
@@ -401,7 +401,7 @@ var END_ULT_1 = SkillDef{
 	CD:          10,
 	Cost:        1,
 	Trigger:     types.Trigger{Type: types.TRIGGER_ACTIVE, Target: &types.TargetTrigger{Target: types.TARGET_ENEMY, MaxTargets: 1}},
-	Description: "Zadaje przeciwnikowi obrażenia równe 100% ATK, jeśli cel jest pod wpływem efektu kontroli tłumu zada mu dodatkowe obrażenia w wysokości (100% pancerza i 100% obrony przed magią) * (0.5% Dodatkowego HP). Do końca walki traci 75% pancerza, 75% obrony i 75% maksymalnego zdrowia. W zamian dostaje 25% AD, a jego ataki zadają dodatkowe obrażenia w wysokości pozostałego pancerza + obrony przed magią na 10 tur, dodatkowo zyskuje 50% wampiryzmu.",
+	Description: "Zadaje przeciwnikowi obrażenia równe 100% AD; jeśli cel jest pod wpływem efektu kontroli tłumu, zada mu dodatkowe obrażenia w wysokości (100% DEF i 100% MR) * (0.5% dodatkowego HP). Do końca walki traci 75% DEF, 75% MR i 75% maksymalnego zdrowia. W zamian dostaje 25% AD, a jego ataki zadają dodatkowe obrażenia w wysokości pozostałego DEF + MR na 10 tur, dodatkowo zyskuje 50% wampiryzmu.",
 	Upgrades:    []types.PlayerSkillUpgrade{},
 	UpgradableExecuteFunc: func(ctx types.SkillContext) any {
 		dmg := ctx.Owner.GetStat(types.STAT_AD)

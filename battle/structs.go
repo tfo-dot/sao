@@ -6,6 +6,7 @@ import (
 	"sao/types"
 	"sao/utils"
 	"strings"
+	"sync"
 
 	"github.com/google/uuid"
 )
@@ -16,6 +17,7 @@ type SummonEntityMeta struct {
 }
 
 type Fight struct {
+	FightID         uuid.UUID
 	Entities        EntityMap
 	ExpireMap       map[uuid.UUID]int
 	SummonMap       map[uuid.UUID]SummonEntityMeta
@@ -25,14 +27,24 @@ type Fight struct {
 	Meta            *FightMeta
 	PlayerActions   chan types.Action
 	EventHandlers   map[uuid.UUID]EventHandler
+	TurnLog         []string
+	Trace           *FightTrace
+	pendingTriggers []TraceTrigger
+	mu              sync.Mutex
 }
 
 func (f *Fight) Init() {
+	if f.FightID == uuid.Nil {
+		f.FightID = uuid.New()
+	}
 	f.ExternalChannel = make(chan FightEvent, 10)
 	f.PlayerActions = make(chan types.Action, 10)
 	f.ExpireMap = make(map[uuid.UUID]int)
 	f.SummonMap = make(map[uuid.UUID]SummonEntityMeta)
 	f.EventHandlers = make(map[uuid.UUID]EventHandler)
+	f.TurnLog = make([]string, 0)
+	f.pendingTriggers = make([]TraceTrigger, 0)
+	f.initTrace()
 }
 
 func (f *Fight) SidesLeft() []int {
@@ -94,6 +106,8 @@ func (f *Fight) TriggerEvent(source types.Entity, target types.Entity, event typ
 		}
 	}
 
+	f.recordTrigger(event, source, target, len(returnValue))
+
 	return returnValue
 }
 
@@ -144,16 +158,12 @@ func (f *Fight) HandleAction(act types.Action) {
 
 		if entity.GetFlags()&types.ENTITY_AUTO == 0 {
 			entity.(types.PlayerEntity).SetDefendingState(true)
-
-			f.SendMessage(f.GetChannelId(),
-				types.Message{
-					Embeds: []types.Embed{{
-						Title:       "Defensywa!",
-						Description: fmt.Sprintf("%s przygotowuje się na nadchodzący atak!", entity.GetName()),
-					}},
-				},
-				false,
-			)
+			f.AddLog(fmt.Sprintf("🛡️ **%s** przyjmuje postawę obronną", entity.GetName()))
+			f.recordTraceEvent(TraceEvent{
+				Turn:   f.Entities[act.Source].Turn,
+				Actor:  entity.GetName(),
+				Action: "DEFEND",
+			})
 		}
 	case types.ACTION_SKILL:
 		f.HandleActionSkill(act)
@@ -317,22 +327,12 @@ func (f *Fight) HandleActionSkill(act types.Action) {
 	}
 
 	if sourceEntity.GetCurrentMana() < skillCost {
-		f.SendMessage(
-			f.GetChannelId(),
-			types.Message{Content: "Nie masz many na użycie tej umiejętności"},
-			false,
-		)
-
+		f.AddLog(fmt.Sprintf("⚠️ **%s**: brak many na `%s`", sourceEntity.GetName(), skill.GetName()))
 		return
 	}
 
 	if trigger.Type != types.TRIGGER_ACTIVE {
-		f.SendMessage(
-			f.GetChannelId(),
-			types.Message{Content: "Nie można użyć tej umiejętności"},
-			false,
-		)
-
+		f.AddLog(fmt.Sprintf("⚠️ **%s**: nie można użyć `%s`", sourceEntity.GetName(), skill.GetName()))
 		return
 	}
 
@@ -379,16 +379,13 @@ func (f *Fight) HandleActionSkill(act types.Action) {
 		}
 	}
 
-	f.SendMessage(
-		f.GetChannelId(),
-		types.Message{
-			Embeds: []types.Embed{{
-				Title:       "Skill!",
-				Description: fmt.Sprintf("%s użył `%s`!", sourceEntity.GetName(), skill.GetName()),
-			}},
-		},
-		false,
-	)
+	f.AddLog(fmt.Sprintf("✨ **%s** użył `%s`", sourceEntity.GetName(), skill.GetName()))
+	f.recordTraceEvent(TraceEvent{
+		Turn:   f.Entities[act.Source].Turn,
+		Actor:  sourceEntity.GetName(),
+		Action: "SKILL",
+		Detail: skill.GetName(),
+	})
 }
 
 func (f *Fight) HandleActionDamage(act types.Action) {
@@ -518,14 +515,24 @@ func (f *Fight) TriggerAttackEffect(dodged bool, damage map[types.DamageType]int
 
 		f.TriggerVampEvent(meta.Source, vampType, dmgSum, tempEmbed)
 
-		tempEmbed.Footer = fmt.Sprintf(embedMeta.TextIfHit+"%s ma teraz %d HP", meta.Source.GetName(), meta.Target.GetName(), meta.Target.GetName(), meta.Target.GetCurrentHP())
-		tempEmbed.Description = fmt.Sprintf("Zadano łącznie %d obrażeń", dmgSum)
+		parts := make([]string, 0, 3)
+		if damage[types.DMG_PHYSICAL] > 0 {
+			parts = append(parts, fmt.Sprintf("%d fiz.", damage[types.DMG_PHYSICAL]))
+		}
+		if damage[types.DMG_MAGICAL] > 0 {
+			parts = append(parts, fmt.Sprintf("%d mag.", damage[types.DMG_MAGICAL]))
+		}
+		if damage[types.DMG_TRUE] > 0 {
+			parts = append(parts, fmt.Sprintf("%d nieuchr.", damage[types.DMG_TRUE]))
+		}
+		breakdown := strings.Join(parts, " + ")
+		if breakdown == "" {
+			breakdown = "0"
+		}
 
-		tempEmbed.Fields = append(tempEmbed.Fields, types.Field{
-			Title:       "Obrażenia",
-			Description: DamageSummary(rawDamage),
-			Inline:      false,
-		})
+		targetHP := max(0, meta.Target.GetCurrentHP())
+		targetMaxHP := meta.Target.GetStat(types.STAT_HP)
+		f.AddLog(fmt.Sprintf("⚔️ **%s** → **%s**: **%d** (%s) `[%d/%d HP]`", meta.Source.GetName(), meta.Target.GetName(), dmgSum, breakdown, targetHP, targetMaxHP))
 
 		if meta.EventHitAfterSource != types.TRIGGER_NONE {
 			f.TriggerEvent(meta.Source, meta.Target, meta.EventHitAfterSource, nil)
@@ -536,6 +543,20 @@ func (f *Fight) TriggerAttackEffect(dodged bool, damage map[types.DamageType]int
 		}
 
 		f.TriggerCounter(meta.Source, meta.Target)
+
+		rawSum := 0
+		for _, rd := range rawDamage {
+			rawSum += rd.Value
+		}
+		f.recordTraceEvent(TraceEvent{
+			Turn:        f.GetTurnFor(meta.Source.GetUUID()),
+			Actor:       meta.Source.GetName(),
+			Action:      embedMeta.Title,
+			Target:      meta.Target.GetName(),
+			RawDamage:   rawSum,
+			FinalDamage: dmgSum,
+			TargetHP:    fmt.Sprintf("%d/%d", targetHP, targetMaxHP),
+		})
 	} else {
 		if meta.EventMissAfterSource != types.TRIGGER_NONE {
 			f.TriggerEvent(meta.Source, meta.Target, meta.EventMissAfterSource, nil)
@@ -545,18 +566,15 @@ func (f *Fight) TriggerAttackEffect(dodged bool, damage map[types.DamageType]int
 			f.TriggerEvent(meta.Target, meta.Source, meta.EventMissAfterTarget, nil)
 		}
 
-		tempEmbed.Description = fmt.Sprintf(embedMeta.TextIfMiss, meta.Source.GetName(), meta.Target.GetName())
+		f.AddLog(fmt.Sprintf("💨 **%s** → **%s**: **UNIK!**", meta.Source.GetName(), meta.Target.GetName()))
+		f.recordTraceEvent(TraceEvent{
+			Turn:   f.GetTurnFor(meta.Source.GetUUID()),
+			Actor:  meta.Source.GetName(),
+			Action: embedMeta.Title,
+			Target: meta.Target.GetName(),
+			Dodged: true,
+		})
 	}
-
-	tempEmbed.Fields = append(tempEmbed.Fields, embedMeta.AdditionalFields...)
-
-	f.SendMessage(
-		f.GetChannelId(),
-		types.Message{
-			Embeds: []types.Embed{tempEmbed},
-		},
-		false,
-	)
 }
 
 type AttackEmbedMeta struct {
@@ -596,7 +614,7 @@ func (f *Fight) TriggerVampEvent(source types.Entity, vampType types.Stat, dmg i
 		value,
 	)
 
-	embed.Fields = append(embed.Fields, types.Field{Title: "Wampiryzm!", Description: fmt.Sprintf("%s dodatkowo wyleczył się o %d", source.GetName(), value), Inline: false})
+	f.AddLog(fmt.Sprintf("🩸 **%s** wyleczył się o **%d HP** (wampiryzm)", source.GetName(), value))
 }
 
 // Target as in target of the damage
@@ -675,14 +693,13 @@ func (f *Fight) HandleActionItem(act types.Action) {
 		sourceEntity.UseItem(item.UUID, f.Entities[act.Target].Entity, f)
 	}
 
-	f.SendMessage(
-		f.GetChannelId(),
-		types.Message{Embeds: []types.Embed{{
-			Title:       "Przedmiot!",
-			Description: fmt.Sprintf("%s użył %s!\nEfekt: %s", sourceEntity.GetName(), item.Name, item.Description),
-		}}},
-		false,
-	)
+	f.AddLog(fmt.Sprintf("🧪 **%s** użył `%s`", sourceEntity.GetName(), item.Name))
+	f.recordTraceEvent(TraceEvent{
+		Turn:   f.Entities[act.Source].Turn,
+		Actor:  sourceEntity.GetName(),
+		Action: "ITEM",
+		Detail: item.Name,
+	})
 }
 
 func (f *Fight) HandleActionRun(act types.Action) {
@@ -690,14 +707,12 @@ func (f *Fight) HandleActionRun(act types.Action) {
 	side := f.Entities[act.Source].Side
 
 	if utils.RandomNumber(0, 100) < entity.GetStat(types.STAT_AGL) {
-		f.SendMessage(
-			f.GetChannelId(),
-			types.Message{Embeds: []types.Embed{{
-				Title:       "Ucieczka!",
-				Description: fmt.Sprintf("%s próbował uciec i mu się to nie udało", entity.GetName()),
-			}}},
-			false,
-		)
+		f.AddLog(fmt.Sprintf("🏃 **%s** próbował uciec, ale bezskutecznie!", entity.GetName()))
+		f.recordTraceEvent(TraceEvent{
+			Turn:   f.Entities[act.Source].Turn,
+			Actor:  entity.GetName(),
+			Action: "RUN_FAIL",
+		})
 
 		return
 	}
@@ -716,16 +731,15 @@ func (f *Fight) HandleActionRun(act types.Action) {
 		}
 	}
 
-	f.SendMessage(
-		f.GetChannelId(),
-		types.Message{Embeds: []types.Embed{{
-			Title:       "Ucieczka!",
-			Description: fmt.Sprintf("%s próbował uciec i mu się to udało", entity.GetName()),
-		}}},
-		false,
-	)
+	f.AddLog(fmt.Sprintf("🏃 **%s** uciekł z walki!", entity.GetName()))
+	f.recordTraceEvent(TraceEvent{
+		Turn:   0,
+		Actor:  entity.GetName(),
+		Action: "RUN_SUCCESS",
+	})
 
 	if count == 0 {
+		f.FinalizeTrace(true)
 		f.ExternalChannel <- FightEndMsg{RunAway: true}
 	}
 }
@@ -734,14 +748,13 @@ func (f *Fight) HandleActionSummon(act types.Action) {
 	actionMeta := act.Meta.(types.ActionSummon)
 	sourceEntity := f.Entities[act.Source]
 
-	f.SendMessage(
-		f.GetChannelId(),
-		types.Message{Embeds: []types.Embed{{
-			Title:       "Przywołanie!",
-			Description: fmt.Sprintf("%s przywołał %s", sourceEntity.Entity.GetName(), actionMeta.Entity.GetName()),
-		}}},
-		false,
-	)
+	f.AddLog(fmt.Sprintf("🐾 **%s** przywołał **%s**", sourceEntity.Entity.GetName(), actionMeta.Entity.GetName()))
+	f.recordTraceEvent(TraceEvent{
+		Turn:   sourceEntity.Turn,
+		Actor:  sourceEntity.Entity.GetName(),
+		Action: "SUMMON",
+		Detail: actionMeta.Entity.GetName(),
+	})
 
 	newEntityUUID := actionMeta.Entity.GetUUID()
 
@@ -837,14 +850,12 @@ func (f *Fight) RequestAction(uid uuid.UUID) {
 			return
 		}
 
-		f.SendMessage(
-			f.GetChannelId(),
-			types.Message{Embeds: []types.Embed{{
-				Title:       "Efekt!",
-				Description: fmt.Sprintf("%s jest ogłuszony, pomijamy!", record.Entity.GetName()),
-			}}},
-			false,
-		)
+		f.AddLog(fmt.Sprintf("💫 **%s** jest ogłuszony i traci turę!", record.Entity.GetName()))
+		f.recordTraceEvent(TraceEvent{
+			Turn:   record.Turn,
+			Actor:  record.Entity.GetName(),
+			Action: "STUNNED",
+		})
 	}
 
 	record.Entity.TriggerAllEffects()
@@ -868,6 +879,7 @@ func (f *Fight) Run() {
 		}
 	}
 
+	f.FinalizeTrace(false)
 	f.ExternalChannel <- FightEndMsg{}
 }
 

@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"sao/types"
 	"sao/world"
 	"strconv"
@@ -47,11 +48,22 @@ func decodeCallback(data string) string {
 	return data
 }
 
+var (
+	mdBoldRe = regexp.MustCompile(`\*\*(.+?)\*\*`)
+	mdCodeRe = regexp.MustCompile("`([^`]+)`")
+)
+
+func formatTelegramText(s string) string {
+	s = mdBoldRe.ReplaceAllString(s, "<b>$1</b>")
+	s = mdCodeRe.ReplaceAllString(s, "<code>$1</code>")
+	return s
+}
+
 func RenderMessage(msg types.Message) (string, *models.InlineKeyboardMarkup) {
 	var sb strings.Builder
 
 	if msg.Content != "" {
-		sb.WriteString(msg.Content)
+		sb.WriteString(formatTelegramText(msg.Content))
 	}
 
 	for _, e := range msg.Embeds {
@@ -59,20 +71,20 @@ func RenderMessage(msg types.Message) (string, *models.InlineKeyboardMarkup) {
 			sb.WriteString("\n\n")
 		}
 		if e.Author != "" {
-			sb.WriteString(fmt.Sprintf("<i>%s</i>\n", e.Author))
+			sb.WriteString(fmt.Sprintf("<i>%s</i>\n", formatTelegramText(e.Author)))
 		}
 		if e.Title != "" {
-			sb.WriteString(fmt.Sprintf("<b>%s</b>\n", e.Title))
+			sb.WriteString(fmt.Sprintf("<b>%s</b>\n", formatTelegramText(e.Title)))
 		}
 		if e.Description != "" {
-			sb.WriteString(e.Description)
+			sb.WriteString(formatTelegramText(e.Description))
 			sb.WriteString("\n")
 		}
 		for _, f := range e.Fields {
-			sb.WriteString(fmt.Sprintf("\n<b>%s</b>\n%s\n", f.Title, f.Description))
+			sb.WriteString(fmt.Sprintf("\n<b>%s</b>\n%s\n", formatTelegramText(f.Title), formatTelegramText(f.Description)))
 		}
 		if e.Footer != "" {
-			sb.WriteString(fmt.Sprintf("\n<i>%s</i>", e.Footer))
+			sb.WriteString(fmt.Sprintf("\n<i>%s</i>", formatTelegramText(e.Footer)))
 		}
 	}
 
@@ -120,7 +132,14 @@ func RenderMessage(msg types.Message) (string, *models.InlineKeyboardMarkup) {
 	return text, markup
 }
 
+type tgTrackedMsg struct {
+	chatID    int64
+	messageID int
+}
+
 func worldMessageListener(ctx context.Context, b *bot.Bot) {
+	tracked := make(map[string]tgTrackedMsg)
+
 	for msg := range Outbound {
 		chatID, err := strconv.ParseInt(msg.ChannelId, 10, 64)
 		if err != nil {
@@ -129,6 +148,51 @@ func worldMessageListener(ctx context.Context, b *bot.Bot) {
 		}
 
 		text, markup := RenderMessage(msg.Message)
+
+		if msg.UpdateKey != "" {
+			if ref, ok := tracked[msg.UpdateKey]; ok {
+				editParams := &bot.EditMessageTextParams{
+					ChatID:    ref.chatID,
+					MessageID: ref.messageID,
+					Text:      text,
+					ParseMode: models.ParseModeHTML,
+				}
+				if markup != nil {
+					editParams.ReplyMarkup = markup
+				} else {
+					editParams.ReplyMarkup = &models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{}}
+				}
+				if _, err := b.EditMessageText(ctx, editParams); err == nil {
+					if msg.FinalizeUpdate {
+						delete(tracked, msg.UpdateKey)
+					}
+					continue
+				}
+				delete(tracked, msg.UpdateKey)
+			}
+
+			params := &bot.SendMessageParams{
+				ChatID:    chatID,
+				Text:      text,
+				ParseMode: models.ParseModeHTML,
+			}
+			if markup != nil {
+				params.ReplyMarkup = markup
+			}
+			sent, err := b.SendMessage(ctx, params)
+			if err != nil {
+				fmt.Println("telegram: error sending tracked message:", err)
+				continue
+			}
+			if !msg.FinalizeUpdate {
+				tracked[msg.UpdateKey] = tgTrackedMsg{
+					chatID:    chatID,
+					messageID: sent.ID,
+				}
+			}
+			continue
+		}
+
 		params := &bot.SendMessageParams{
 			ChatID:    chatID,
 			Text:      text,

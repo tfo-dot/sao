@@ -50,8 +50,10 @@ type Message struct {
 }
 
 type OutbundMessage struct {
-	Platform  UserPlatform
-	Message   Message
-	DM        bool
-	ChannelId string
+	Platform       UserPlatform
+	Message        Message
+	DM             bool
+	ChannelId      string
+	UpdateKey      string
+	FinalizeUpdate bool
 }

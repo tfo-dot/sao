@@ -12,7 +12,7 @@ var SPC_LVL_1 = SkillDef{
 	Level:       1,
 	Cost:        1,
 	Trigger:     types.Trigger{Type: types.TRIGGER_ACTIVE, Flags: types.FLAG_INSTANT_SKILL},
-	Description: "Zwiększa losową statystykę (DEF, RES, SPD, ATK, AP) o 10% na jedną turę",
+	Description: "Zwiększa losową statystykę (DEF, MR, SPD, AD, AP) o 10% na 1 turę",
 	Upgrades: []types.PlayerSkillUpgrade{
 		{Id: "Cooldown", Description: "Zmniejsza czas odnowienia o 1 turę"},
 		{Id: "Percent", Description: "Zwiększa wartość procentową do 12%"},
@@ -29,7 +29,7 @@ var SPC_LVL_1 = SkillDef{
 			duration = 2
 		}
 
-		return fmt.Sprintf("Zwiększa losową statystykę (DEF, RES, SPD, ATK, AP) o %d%% na %d tur.", percent, duration)
+		return fmt.Sprintf("Zwiększa losową statystykę (DEF, MR, SPD, AD, AP) o %d%% na %d tur(y).", percent, duration)
 	},
 	CooldownFunc: func(upgrades int, base int) int {
 		if HasUpgrade(upgrades, 1) {
@@ -140,15 +140,15 @@ var SPC_LVL_3 = SkillDef{
 	Description: "Zadaje 25 obrażeń nieuchronnych i leczy o 20% zadanych obrażeń",
 	Upgrades: []types.PlayerSkillUpgrade{
 		{Id: "Cooldown", Description: "Zmniejsza czas odnowienia o 1 turę"},
-		{Id: "Damage", Description: "Obrażenia zwiększone o 30 + 10%AP + 10%ATK"},
-		{Id: "Heal", Description: "Przelicznik leczenie zwiększony do 25%"},
+		{Id: "Damage", Description: "Obrażenia zwiększone o 30 + 10% AP + 10% AD"},
+		{Id: "Heal", Description: "Przelicznik leczenia zwiększony do 25%"},
 	},
 	DescriptionFunc: func(upgrades int) string {
 		dmgValue := "25"
 		healValue := 20
 
 		if HasUpgrade(upgrades, 2) {
-			dmgValue = "55 + 10%AP + 10%ATK"
+			dmgValue = "55 + 10% AP + 10% AD"
 		}
 
 		if HasUpgrade(upgrades, 3) {
@@ -400,7 +400,7 @@ var SPC_ULT_1 = SkillDef{
 	CD:          10,
 	Cost:        1,
 	Trigger:     types.Trigger{Type: types.TRIGGER_ACTIVE},
-	Description: "Jesteś niemożliwy do trafienia przez 10 tur. Spowalniasz do bazowej wartości SPD, wszyscy sojusznicy otrzymują połowe dodatkowej prędkości. Gdy jesteś niemożliwy do trafienia twoje ataki zadają 50% mniej obrażeń ale za to przywracają 1many i dają ci 10 SPD i 5 DGD do końca walki.",
+	Description: "Jesteś niemożliwy do trafienia przez 10 tur. Spowalniasz do bazowej wartości SPD, wszyscy sojusznicy otrzymują połowę dodatkowej prędkości. Gdy jesteś niemożliwy do trafienia twoje ataki zadają 50% mniej obrażeń, ale za to przywracają 1 many i dają ci 10 SPD i 5 AGL do końca walki.",
 	Upgrades:    []types.PlayerSkillUpgrade{},
 	UpgradableExecuteFunc: func(ctx types.SkillContext) any {
 		valueIncrease := ctx.Owner.GetStat(types.STAT_SPD) - ctx.Owner.GetDefaultStat(types.STAT_SPD)

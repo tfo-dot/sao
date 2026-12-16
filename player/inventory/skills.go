@@ -1,7 +1,9 @@
 package inventory
 
 import (
+	"fmt"
 	"sao/types"
+	"strings"
 
 	"github.com/google/uuid"
 )
@@ -243,4 +245,42 @@ func (s SkillDef) UpgradableExecute(ctx types.SkillContext) any {
 
 func HasUpgrade(upgrades, check int) bool {
 	return upgrades&(1<<(check-1)) != 0
+}
+
+func FormatSkillMetaHeader(skill types.PlayerSkillUpgradable, upgrades int) string {
+	trigger := skill.GetUpgradableTrigger(upgrades)
+	if trigger.Type != types.TRIGGER_ACTIVE {
+		return "[Pasywna]"
+	}
+
+	parts := make([]string, 0, 4)
+	if types.HasFlag(trigger.Flags, types.FLAG_INSTANT_SKILL) {
+		parts = append(parts, "Natychmiastowa")
+	} else {
+		parts = append(parts, "Aktywna")
+	}
+
+	cost := skill.GetUpgradableCost(upgrades)
+	if cost <= 0 {
+		parts = append(parts, "Koszt: 0 MP")
+	} else {
+		parts = append(parts, fmt.Sprintf("Koszt: %d MP", cost))
+	}
+
+	cd := skill.GetCooldown(upgrades)
+	if cd <= 0 {
+		parts = append(parts, "Brak CD")
+	} else if cd == 1 {
+		parts = append(parts, "CD: 1 tura")
+	} else if cd >= 2 && cd <= 4 {
+		parts = append(parts, fmt.Sprintf("CD: %d tury", cd))
+	} else {
+		parts = append(parts, fmt.Sprintf("CD: %d tur", cd))
+	}
+
+	if types.HasFlag(trigger.Flags, types.FLAG_IGNORE_CC) {
+		parts = append(parts, "Działa pod CC")
+	}
+
+	return "[" + strings.Join(parts, " | ") + "]"
 }

@@ -17,18 +17,18 @@ var DMG_LVL_1 = SkillDef{
 	Description: "Zwiększa obrażenia kolejnego ataku o 10 na jedną turę",
 	Upgrades: []types.PlayerSkillUpgrade{
 		{Id: "Cooldown", Description: "Zmniejsza czas odnowienia o 1 turę"},
-		{Id: "Damage", Description: "Wartość zwiększenia wynosi 20 + 1%ATK + 1%AP"},
+		{Id: "Damage", Description: "Wartość zwiększenia wynosi 20 + 1% AD + 1% AP"},
 		{Id: "Duration", Description: "Zwiększa czas trwania o 1 turę"},
 	},
 	DescriptionFunc: func(upgrades int) string {
 		upgradeSegment := []string{"10", "1 turę"}
 		if HasUpgrade(upgrades, 2) {
-			upgradeSegment[0] = "20 + 1%ATK + 1%AP"
+			upgradeSegment[0] = "20 + 1% AD + 1% AP"
 		}
 		if HasUpgrade(upgrades, 3) {
 			upgradeSegment[1] = "2 tury"
 		}
-		return fmt.Sprintf("Zwiększa kolejnego ataku o %s na %s.", upgradeSegment[0], upgradeSegment[1])
+		return fmt.Sprintf("Zwiększa obrażenia kolejnego ataku o %s na %s.", upgradeSegment[0], upgradeSegment[1])
 	},
 	CooldownFunc: func(upgrades int, base int) int {
 		if HasUpgrade(upgrades, 1) {
@@ -53,7 +53,7 @@ var DMG_LVL_1 = SkillDef{
 		ctx.Owner.AppendTempSkill(types.WithExpire[types.PlayerSkill]{
 			Value: types.SimpleSkill{
 				Name:        "Obrażenia 1 - Efekt",
-				Description: "Zwiększa kolejnego ataku o 10 na 1 turę",
+				Description: "Zwiększa obrażenia kolejnego ataku o 10 na 1 turę",
 				Uuid:        uuid.New(),
 				Trigger:     types.Trigger{Type: types.TRIGGER_PASSIVE, Event: types.TRIGGER_ATTACK_BEFORE},
 				ExecuteFunc: func(_ types.PlayerEntity, _ types.Entity, _ types.FightInstance, _ any) any {
@@ -82,8 +82,8 @@ var DMG_LVL_2 = SkillDef{
 	},
 	Upgrades: []types.PlayerSkillUpgrade{
 		{Id: "APPen", Description: "Otrzymujesz 1% AP jako przebicie magiczne"},
-		{Id: "APStat", Description: "Otrzymujesz 10% ATK jako AP"},
-		{Id: "ADPen", Description: "Otrzymujesz 1% ATK jako przebicie pancerza"},
+		{Id: "APStat", Description: "Otrzymujesz 10% AD jako AP"},
+		{Id: "ADPen", Description: "Otrzymujesz 1% AD jako przebicie pancerza"},
 	},
 	DescriptionFunc: func(upgrades int) string {
 		upgradeSegments := []string{"", "", ""}
@@ -91,10 +91,10 @@ var DMG_LVL_2 = SkillDef{
 			upgradeSegments[0] = "\nOtrzymujesz 1% AP jako przebicie magiczne."
 		}
 		if HasUpgrade(upgrades, 2) {
-			upgradeSegments[1] = "\nOtrzymujesz 10% ATK jako AP"
+			upgradeSegments[1] = "\nOtrzymujesz 10% AD jako AP"
 		}
 		if HasUpgrade(upgrades, 3) {
-			upgradeSegments[2] = "\nOtrzymujesz 1% ATK jako przebicie pancerza"
+			upgradeSegments[2] = "\nOtrzymujesz 1% AD jako przebicie pancerza"
 		}
 		return "Zwiększa otrzymywany atak co poziom o 5." + upgradeSegments[0] + upgradeSegments[1] + upgradeSegments[2]
 	},
@@ -121,14 +121,14 @@ var DMG_LVL_3 = SkillDef{
 	Trigger:     types.Trigger{Type: types.TRIGGER_ACTIVE, Flags: types.FLAG_INSTANT_SKILL},
 	Description: "Kolejny atak zada dodatkowe 25 obrażeń",
 	Upgrades: []types.PlayerSkillUpgrade{
-		{Id: "Damage", Description: "Wartość zwiększenia wynosi 30 + 2%ATK + 2%AP"},
+		{Id: "Damage", Description: "Wartość zwiększenia wynosi 30 + 2% AD + 2% AP"},
 		{Id: "Ripple", Description: "Zadaje dodatkowe 25+20% AP obrażeń wszystkim wrogom (poza celem ataku)"},
 		{Id: "Isolate", Description: "Zadaje dodatkowe 25% obrażeń gdy jesteś w walce z jednym (żywym) przeciwnikiem"},
 	},
 	DescriptionFunc: func(upgrades int) string {
 		segments := []string{"25", "", ""}
 		if HasUpgrade(upgrades, 1) {
-			segments[0] = "30 + 2%ATK + 2%AP"
+			segments[0] = "30 + 2% AD + 2% AP"
 		}
 		if HasUpgrade(upgrades, 2) {
 			segments[1] = " Zadaje wszystkim wrogom (poza celem ataku) 25+20% AP obrażeń."
@@ -262,9 +262,9 @@ var DMG_LVL_5 = SkillDef{
 	Level:       5,
 	Cost:        1,
 	Trigger:     types.Trigger{Type: types.TRIGGER_ACTIVE, Target: &types.TargetTrigger{Target: types.TARGET_ENEMY, MaxTargets: 3}},
-	Description: "Zadaje 3 wrogom 100 + 40% ATK + 30% AP",
+	Description: "Zadaje 3 wrogom 100 + 40% AD + 30% AP",
 	Upgrades: []types.PlayerSkillUpgrade{
-		{Id: "DamageRat", Description: "Obrażenia wynoszą 100 + 50% ATK + 40% AP"},
+		{Id: "DamageRat", Description: "Obrażenia wynoszą 100 + 50% AD + 40% AP"},
 		{Id: "MaxCount", Description: "Maksymalna ilość celów wynosi 6"},
 		{Id: "DamageHP", Description: "Obrażenia umiejętności są zwiększone o 25% jeśli cel ma więcej niż 70% HP"},
 	},
@@ -276,9 +276,9 @@ var DMG_LVL_5 = SkillDef{
 		return types.Trigger{Type: types.TRIGGER_ACTIVE, Target: &types.TargetTrigger{Target: types.TARGET_ENEMY, MaxTargets: maxTargets}}
 	},
 	DescriptionFunc: func(upgrades int) string {
-		upgradeSegments := []string{"40% ATK + 30% AP", ""}
+		upgradeSegments := []string{"40% AD + 30% AP", ""}
 		if HasUpgrade(upgrades, 1) {
-			upgradeSegments[0] = "50% ATK + 40% AP"
+			upgradeSegments[0] = "50% AD + 40% AP"
 		}
 
 		targetCount := 3
@@ -327,7 +327,7 @@ var DMG_LVL_6 = SkillDef{
 	Description: "Oznacza wroga, uderzenie zada mu 5% aktualnego HP",
 	Upgrades: []types.PlayerSkillUpgrade{
 		{Id: "DmgIncrease", Description: "Obrażenia zwiększone o 5%"},
-		{Id: "Execute", Description: "Gdy zdrowie celu po rozbiciu spadnie poniżej 10% ATK użytkownika dobije go."},
+		{Id: "Execute", Description: "Gdy zdrowie celu po rozbiciu spadnie poniżej 10% AD użytkownika dobije go."},
 	},
 	DescriptionFunc: func(upgrades int) string {
 		dmgFactor := 5
@@ -337,7 +337,7 @@ var DMG_LVL_6 = SkillDef{
 
 		executeUpgrade := ""
 		if HasUpgrade(upgrades, 2) {
-			executeUpgrade = " Gdy zdrowie celu po rozbiciu spadnie poniżej 10% ATK użytkownika dobije go."
+			executeUpgrade = " Gdy zdrowie celu po rozbiciu spadnie poniżej 10% AD użytkownika dobije go."
 		}
 
 		return fmt.Sprintf("Oznacza wroga, uderzenie zada mu %d%%.%s", dmgFactor, executeUpgrade)
@@ -537,7 +537,7 @@ var DMG_ULT_2 = SkillDef{
 	CD:          10,
 	Cost:        1,
 	Trigger:     types.Trigger{Type: types.TRIGGER_ACTIVE},
-	Description: "Zwiększa swoje AD i AP o 25% na 10 tur. Ataki i umiejętności zyskują 10% kradieży życia. Każdy atak pali wrogów zadawając obrażenia w wysokości 100 + (20% AP * tura efektu).Zabicie przeciwnika przedłuża ten efekt o jedną turę.",
+	Description: "Zwiększa swoje AD i AP o 25% na 10 tur. Ataki i umiejętności zyskują 10% kradzieży życia. Każdy atak pali wrogów zadając obrażenia w wysokości 100 + (20% AP * tura efektu). Zabicie przeciwnika przedłuża ten efekt o jedną turę.",
 	Upgrades:    []types.PlayerSkillUpgrade{},
 	UpgradableExecuteFunc: func(ctx types.SkillContext) any {
 		ctx.Fight.HandleAction(types.Action{
@@ -588,7 +588,7 @@ var DMG_ULT_2 = SkillDef{
 		ctx.Owner.AppendTempSkill(types.WithExpire[types.PlayerSkill]{
 			Value: types.SimpleSkill{
 				Name:        "Obrażenia 1 - Efekt",
-				Description: "Zwiększa kolejnego ataku o 10 na 1 turę",
+				Description: "Zwiększa obrażenia kolejnego ataku o 10 na 1 turę",
 				Uuid:        uuid.New(),
 				Trigger:     types.Trigger{Type: types.TRIGGER_PASSIVE, Event: types.TRIGGER_ATTACK_BEFORE},
 				ExecuteFunc: func(owner types.PlayerEntity, _ types.Entity, _ types.FightInstance, _ any) any {

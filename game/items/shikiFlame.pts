@@ -1,7 +1,7 @@
 let ReservedUIDs = [ "00000000-0000-0000-0000-00000000001A", "00000000-0000-0001-0000-00000000001A" ]
 
 let UUID = ReservedUIDs[0]
-let Name = "PŁomień Shiki"
+let Name = "Płomień Shiki"
 let Description = "Obrażenia magiczne są zwiększone w zależności od zdrowia wroga"
 
 let Stats = |> AD: 100, SPD: 5 <|

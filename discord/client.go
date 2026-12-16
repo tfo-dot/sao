@@ -329,7 +329,10 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 
 			for key, skillInfo := range playerChar.Inventory.LevelSkills {
 
-				skillDescription := skillInfo.Skill.GetUpgradableDescription(skillInfo.Upgrades)
+				skillDescription := fmt.Sprintf("`%s`\n%s",
+					inventory.FormatSkillMetaHeader(skillInfo.Skill, skillInfo.Upgrades),
+					skillInfo.Skill.GetUpgradableDescription(skillInfo.Upgrades),
+				)
 
 				skillName := skillInfo.Skill.GetName()
 
@@ -392,7 +395,9 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 
 				for idx, skill := range inventory.AVAILABLE_SKILLS[path][lvl] {
 					embed = embed.AddField(
-						fmt.Sprintf("[%d] %s", idx+1, skill.GetName()), skill.GetDescription(), false,
+						fmt.Sprintf("[%d] %s", idx+1, skill.GetName()),
+						fmt.Sprintf("`%s`\n%s", inventory.FormatSkillMetaHeader(skill, 0), skill.GetDescription()),
+						false,
 					)
 
 					buttons = append(buttons, discord.NewPrimaryButton(
@@ -427,7 +432,9 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 					}
 
 					embed = embed.AddField(
-						skill.GetName(), fmt.Sprintf("%s\nUlepszenia:%s", skill.GetDescription(), upgradeMsg.String()), false,
+						skill.GetName(),
+						fmt.Sprintf("`%s`\n%s\nUlepszenia:%s", inventory.FormatSkillMetaHeader(skill, 0), skill.GetDescription(), upgradeMsg.String()),
+						false,
 					)
 
 					buttons = append(buttons, discord.NewPrimaryButton(

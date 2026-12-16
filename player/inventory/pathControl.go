@@ -286,7 +286,7 @@ var CON_LVL_5 = SkillDef{
 	Level:       5,
 	Cost:        1,
 	Trigger:     types.Trigger{Type: types.TRIGGER_ACTIVE},
-	Description: "Tworzy klona który ma 25% statystyk (DEF, RES, SPD, ATK, AP, HP) użytkownika i utrzymuje się 5 tur.",
+	Description: "Tworzy klona który ma 25% statystyk (DEF, MR, SPD, AD, AP, HP) użytkownika i utrzymuje się 5 tur.",
 	Upgrades: []types.PlayerSkillUpgrade{
 		{Id: "Actions", Description: "Klon ma 20% szans na użycie umiejętności"},
 		{Id: "Stats", Description: "Klon ma 50% statystyk"},
@@ -310,7 +310,7 @@ var CON_LVL_5 = SkillDef{
 			skillUsage = " Klon ma 20% szans na użycie umiejętności."
 		}
 
-		return fmt.Sprintf("Tworzy klona który ma %d%% statystyk (DEF, RES, SPD, ATK, AP, HP) użytkownika i utrzymuje się 5 tur.%s Max ilość klonów %d.  %s", ratio, skillUsage, cloneCount, summonEffect)
+		return fmt.Sprintf("Tworzy klona który ma %d%% statystyk (DEF, MR, SPD, AD, AP, HP) użytkownika i utrzymuje się 5 tur.%s Max ilość klonów %d. %s", ratio, skillUsage, cloneCount, summonEffect)
 	},
 	CanUseFunc: func(owner types.PlayerEntity, fightInstance types.FightInstance) bool {
 		maxNumber := 1

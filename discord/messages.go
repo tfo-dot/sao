@@ -81,6 +81,14 @@ var helpMessage = discord.NewMessageCreate().
 					"`/party zmień` — zmiana roli (Lider, DPS, Support, Tank)\n"+
 					"`/party rozwiąż` — rozwiązanie drużyny",
 				false,
+			).
+			AddField(
+				"Statystyki",
+				"`AD` — obrażenia fizyczne | `AP` — moc umiejętności\n"+
+					"`DEF` — pancerz (redukcja fiz.) | `MR` — odporność na magię\n"+
+					"`SPD` — szybkość (częstość tur) | `AGL` — zwinność i uniki\n"+
+					"`HP` / `MP` — zdrowie / mana | `Wampiryzm` — leczenie z obrażeń",
+				false,
 			),
 	).
 	WithEphemeral(true)

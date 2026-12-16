@@ -340,13 +340,22 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 		case battle.MSG_FIGHT_END:
 
 			if eventData.GetData().(bool) {
+				turnLines := fight.DrainTurnLog()
+				fields := make([]types.Field, 0, 1)
+				if len(turnLines) > 0 {
+					fields = append(fields, types.Field{Title: "Przebieg", Description: strings.Join(turnLines, "\n")})
+				}
 				w.MessageChannel <- types.OutbundMessage{
-					Platform: types.PlatformDiscord,
+					Platform:       fight.Meta.Platform,
+					UpdateKey:      fight.UpdateKey(),
+					FinalizeUpdate: true,
 					Message: types.Message{
 						Embeds: []types.Embed{
 							{
 								Title:       "Koniec walki!",
 								Description: "Wszyscy gracze uciekli z walki!",
+								Fields:      fields,
+								Footer:      "ID walki: " + fight.ShortID(),
 							},
 						},
 					},
@@ -379,14 +388,25 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 					wonSideText.WriteString(fmt.Sprintf("%v\n", entity.GetName()))
 				}
 
+				turnLines := fight.DrainTurnLog()
+				fields := make([]types.Field, 0, 2)
+				if len(turnLines) > 0 {
+					fields = append(fields, types.Field{Title: "Ostatnia runda", Description: strings.Join(turnLines, "\n")})
+				}
+				fields = append(fields, types.Field{Title: "Stan walki", Description: fight.FormatStatusSummary()})
+
 				w.MessageChannel <- types.OutbundMessage{
-					Platform:  fight.Meta.Platform,
-					ChannelId: channelId,
+					Platform:       fight.Meta.Platform,
+					ChannelId:      channelId,
+					UpdateKey:      fight.UpdateKey(),
+					FinalizeUpdate: true,
 					Message: types.Message{
 						Embeds: []types.Embed{
 							{
 								Title:       "Koniec walki!",
 								Description: fmt.Sprintf("%s", "Wygrali:\n"+wonSideText.String()[:len(wonSideText.String())-1]),
+								Fields:      fields,
+								Footer:      "ID walki: " + fight.ShortID(),
 							},
 						},
 					},
@@ -548,18 +568,25 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 				lootSummaryText.WriteString(fmt.Sprintf("🔓 Odblokowano nowe piętro: **%s**!\n", floorName))
 			}
 
+			turnLines := fight.DrainTurnLog()
+			endFields := make([]types.Field, 0, 2)
+			if len(turnLines) > 0 {
+				endFields = append(endFields, types.Field{Title: "Ostatnia runda", Description: strings.Join(turnLines, "\n")})
+			}
+			endFields = append(endFields, types.Field{Title: "Podsumowanie", Description: lootSummaryText.String()[:len(lootSummaryText.String())-1]})
+
 			w.MessageChannel <- types.OutbundMessage{
-				Platform:  fight.Meta.Platform,
-				ChannelId: channelId,
+				Platform:       fight.Meta.Platform,
+				ChannelId:      channelId,
+				UpdateKey:      fight.UpdateKey(),
+				FinalizeUpdate: true,
 				Message: types.Message{
 					Embeds: []types.Embed{
 						{
 							Title:       "Koniec walki!",
 							Description: fmt.Sprintf("%s", "Wygrali:\n"+wonSideText),
-						},
-						{
-							Title:       "Podsumowanie",
-							Description: lootSummaryText.String()[:len(lootSummaryText.String())-1],
+							Fields:      endFields,
+							Footer:      "ID walki: " + fight.ShortID(),
 						},
 					},
 				},
@@ -719,13 +746,23 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 				Style:    types.ButtonDanger,
 			}
 
+			turnLines := fight.DrainTurnLog()
+			turnFields := make([]types.Field, 0, 2)
+			if len(turnLines) > 0 {
+				turnFields = append(turnFields, types.Field{Title: "Przebieg", Description: strings.Join(turnLines, "\n")})
+			}
+			turnFields = append(turnFields, types.Field{Title: "Stan walki", Description: fight.FormatStatusSummary()})
+
 			w.MessageChannel <- types.OutbundMessage{
-				Platform: fight.Meta.Platform,
+				Platform:  fight.Meta.Platform,
+				UpdateKey: fight.UpdateKey(),
 				Message: types.Message{
 					Embeds: []types.Embed{{
 						Title:       "Czas na turę!",
 						Description: fmt.Sprintf("Kolej %s!", player.FormatMention(fight.Meta.Platform)),
 						Author:      player.Name,
+						Fields:      turnFields,
+						Footer:      "ID walki: " + fight.ShortID(),
 					}},
 					Buttons: []types.Button{attackButton, defendButton, skillButton, itemButton, escapeButton},
 				},

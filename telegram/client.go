@@ -108,6 +108,7 @@ func handleCommand(ctx context.Context, b *bot.Bot, m *models.Message) {
 					{Title: "Start", Description: "/create &lt;nazwa&gt; — utwórz postać\n/link [kod] — połącz konto Discord i Telegram\n/info — statystyki i lokacja"},
 					{Title: "Świat i walka", Description: "/mapa — dostępne piętra i lokacje\n/travel — podróż do wybranej lokacji\n/szukaj — szukaj przeciwników\n/sklep — sklepy w aktualnej lokacji"},
 					{Title: "Postać", Description: "/skill — przegląd, odblokowanie i ulepszanie umiejętności\n/import &lt;kod&gt; — importuj własną umiejętność z kreatora\n/plecak — ekwipunek i złoto"},
+					{Title: "Statystyki", Description: "`AD` — obrażenia fizyczne | `AP` — moc umiejętności\n`DEF` — pancerz | `MR` — odporność na magię\n`SPD` — szybkość (tury) | `AGL` — zwinność i uniki\n`HP` / `MP` — zdrowie / mana"},
 				},
 			}},
 		})
@@ -778,7 +779,7 @@ func handleSkillCallback(ctx context.Context, b *bot.Bot, chatID int64, msgID in
 			}
 			fields = append(fields, types.Field{
 				Title:       fmt.Sprintf("Lvl %d — %s", lvl, name),
-				Description: info.Skill.GetUpgradableDescription(info.Upgrades),
+				Description: fmt.Sprintf("`%s`\n%s", inventory.FormatSkillMetaHeader(info.Skill, info.Upgrades), info.Skill.GetUpgradableDescription(info.Upgrades)),
 			})
 		}
 		for _, cs := range pl.Inventory.CustomSkills {
@@ -839,7 +840,7 @@ func handleSkillCallback(ctx context.Context, b *bot.Bot, chatID int64, msgID in
 			for idx, skill := range inventory.AVAILABLE_SKILLS[path][lvl] {
 				fields = append(fields, types.Field{
 					Title:       fmt.Sprintf("[%d] %s", idx+1, skill.GetName()),
-					Description: skill.GetDescription(),
+					Description: fmt.Sprintf("`%s`\n%s", inventory.FormatSkillMetaHeader(skill, 0), skill.GetDescription()),
 				})
 				buttons = append(buttons, types.Button{
 					Label:    fmt.Sprintf("[%d] %s", idx+1, skill.GetName()),
@@ -859,7 +860,7 @@ func handleSkillCallback(ctx context.Context, b *bot.Bot, chatID int64, msgID in
 					}
 					fields = append(fields, types.Field{
 						Title:       skill.GetName(),
-						Description: skill.GetDescription() + "\nUlepszenia:" + upg.String(),
+						Description: fmt.Sprintf("`%s`\n%s\nUlepszenia:%s", inventory.FormatSkillMetaHeader(skill, 0), skill.GetDescription(), upg.String()),
 					})
 					buttons = append(buttons, types.Button{
 						Label:    skill.GetName(),

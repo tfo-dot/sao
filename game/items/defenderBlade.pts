@@ -5,7 +5,7 @@ let ReservedUIDs = [
 
 let UUID = ReservedUIDs[0]
 let Name = "Ostrze obrońcy"
-let Description = "Zwiększa ataki o twój RES i DEF."
+let Description = "Zwiększa ataki o twój MR i DEF."
 
 let Stats = |> HP: 150, DEF: 30, MR: 30, AD: 20 <|
 
