@@ -13,8 +13,8 @@ let Effects = [ |>
   Trigger: |> Type: TRIGGER_PASSIVE, Event: TRIGGER_ATTACK_BEFORE <|,
   UUID: ReservedUIDs[1],
   Execute: fun (owner, target, fightInstance, meta) {
-    let defStat = GetStat(owner, "STAT_DEF")
-    let mrStat = GetStat(owner, "STAT_MR")
+    let defStat = GetStat(owner, STAT_DEF)
+    let mrStat = GetStat(owner, STAT_MR)
 
     return |>
       Effects: [ |> Value: (PercentOf(defStat, 2)) + (PercentOf(mrStat, 3)), Type: 0, Percent: false <| ]

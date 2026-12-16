@@ -295,7 +295,16 @@ func (f *Fight) HandleActionSkill(act types.Action) {
 		skillUpgrades = f.Entities[ownerUuid].Entity.(types.PlayerEntity).GetUpgrades(skillUsageMeta.Lvl)
 	}
 
-	skill := sourceEntity.(types.PlayerEntity).GetLvlSkill(skillUsageMeta.Lvl)
+	var skill types.PlayerSkill
+	if skillUsageMeta.IsForLevel {
+		skill = sourceEntity.(types.PlayerEntity).GetLvlSkill(skillUsageMeta.Lvl)
+	} else {
+		skill = sourceEntity.(types.PlayerEntity).GetCustomSkill(skillUsageMeta.SkillUuid)
+	}
+
+	if skill == nil {
+		return
+	}
 
 	trigger := skill.GetTrigger()
 	skillCost := skill.GetCost()
@@ -328,7 +337,11 @@ func (f *Fight) HandleActionSkill(act types.Action) {
 	}
 
 	sourceEntity.RestoreMana(-skillCost)
-	sourceEntity.(types.PlayerEntity).SetLvlCD(skillUsageMeta.Lvl, cooldown)
+	if skillUsageMeta.IsForLevel {
+		sourceEntity.(types.PlayerEntity).SetLvlCD(skillUsageMeta.Lvl, cooldown)
+	} else {
+		sourceEntity.(types.PlayerEntity).SetCustomCD(skillUsageMeta.SkillUuid, cooldown)
+	}
 
 	if skillUsageMeta.Lvl%10 == 0 {
 		sourceEntity.TriggerEvent(types.TRIGGER_CAST_ULT, types.EventData{
@@ -350,17 +363,17 @@ func (f *Fight) HandleActionSkill(act types.Action) {
 
 	if len(skillUsageMeta.Targets) > 0 {
 		for _, target := range skillUsageMeta.Targets {
-			if skill.IsLevelSkill() {
+			if upgradable, ok := skill.(types.PlayerSkillUpgradable); ok {
 				ctx.Target = f.Entities[target].Entity
 
-				skill.(types.PlayerSkillUpgradable).UpgradableExecute(ctx)
+				upgradable.UpgradableExecute(ctx)
 			} else {
 				skill.Execute(sourceEntity.(types.PlayerEntity), f.Entities[target].Entity, f, nil)
 			}
 		}
 	} else {
-		if skill.IsLevelSkill() {
-			skill.(types.PlayerSkillUpgradable).UpgradableExecute(ctx)
+		if upgradable, ok := skill.(types.PlayerSkillUpgradable); ok {
+			upgradable.UpgradableExecute(ctx)
 		} else {
 			skill.Execute(sourceEntity.(types.PlayerEntity), f.Entities[act.Target].Entity, f, nil)
 		}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"maps"
 	"sao/base"
 	"sao/data"
 	"sao/player/inventory"
@@ -504,6 +505,10 @@ func (p *Player) CanUseSkill(skill types.PlayerSkill) bool {
 		if currentCD, onCooldown := p.Inventory.ItemCD[skill.GetUUID()]; onCooldown && currentCD != 0 {
 			return false
 		}
+
+		if cs, exists := p.Inventory.CustomSkills[skill.GetUUID()]; exists && cs.CD != 0 {
+			return false
+		}
 	}
 
 	if p.GetCurrentMana() < skill.GetCost() {
@@ -627,6 +632,20 @@ func (p *Player) GetLvlSkill(lvl int) types.PlayerSkill {
 	return skill.Skill
 }
 
+func (p *Player) GetCustomSkill(id uuid.UUID) types.PlayerSkill {
+	cs, exists := p.Inventory.CustomSkills[id]
+	if !exists {
+		return nil
+	}
+	return cs.Skill
+}
+
+func (p *Player) SetCustomCD(id uuid.UUID, value int) {
+	if cs, exists := p.Inventory.CustomSkills[id]; exists {
+		cs.CD = value
+	}
+}
+
 func (p *Player) GetLvlCD(lvl int) int {
 	return p.Inventory.LevelSkills[lvl].CD
 }
@@ -692,6 +711,14 @@ func (p *Player) ReduceCooldowns(event types.SkillTrigger) {
 
 		if cdMeta != nil && event != cdMeta.PassEvent {
 			continue
+		}
+	}
+
+	if event == types.TRIGGER_TURN {
+		for _, cs := range p.Inventory.CustomSkills {
+			if cs.CD > 0 {
+				cs.CD--
+			}
 		}
 	}
 }
@@ -848,6 +875,9 @@ func (p *Player) TriggerTempSkills() {
 
 func (p *Player) ClearFight() {
 	p.Meta.FightInstance = nil
+	for _, cs := range p.Inventory.CustomSkills {
+		cs.CD = 0
+	}
 }
 
 func (p *Player) GetAvailableSkillActions() int {
@@ -870,7 +900,7 @@ func (p *Player) GetAvailableSkillActions() int {
 
 	for _, skill := range p.Inventory.LevelSkills {
 		for i := range skill.Skill.GetUpgrades() {
-			if inventory.HasUpgrade(skill.Upgrades, i) {
+			if inventory.HasUpgrade(skill.Upgrades, i+1) {
 				used++
 			}
 		}
@@ -903,7 +933,7 @@ func (p *Player) GetSkillPath() types.SkillPath {
 
 		if skill.Upgrades != 0 {
 			for i := range skill.Skill.GetUpgrades() {
-				if inventory.HasUpgrade(skill.Upgrades, i) {
+				if inventory.HasUpgrade(skill.Upgrades, i+1) {
 					counts[skill.Skill.GetPath()]++
 				}
 			}
@@ -958,7 +988,7 @@ func NewPlayerForPlatform(name string, uid string, platform types.UserPlatform) 
 			Account:        account,
 		},
 		inventory.GetDefaultInventory(),
-		data.PlayerDefaults.Level,
-		data.PlayerDefaults.Stats,
+		maps.Clone(data.PlayerDefaults.Level),
+		maps.Clone(data.PlayerDefaults.Stats),
 	}
 }

@@ -1,6 +1,7 @@
 package inventory
 
 import (
+	"encoding/json"
 	"errors"
 	"sao/data"
 	"sao/types"
@@ -11,11 +12,17 @@ import (
 )
 
 type PlayerInventory struct {
-	Gold        int
-	TempSkills  []*types.WithExpire[types.PlayerSkill]
-	Items       []*types.PlayerItem
-	ItemCD      map[uuid.UUID]int
-	LevelSkills map[int]*LevelSkillInfo
+	Gold         int
+	TempSkills   []*types.WithExpire[types.PlayerSkill]
+	Items        []*types.PlayerItem
+	ItemCD       map[uuid.UUID]int
+	LevelSkills  map[int]*LevelSkillInfo
+	CustomSkills map[uuid.UUID]*CustomSkillInfo
+}
+
+type CustomSkillInfo struct {
+	CD    int
+	Skill *CustomSkill
 }
 
 type LevelSkillInfo struct {
@@ -47,10 +54,16 @@ func (inv *PlayerInventory) Serialize() map[string]any {
 		}
 	}
 
+	customSkills := make([]*CustomSkill, 0, len(inv.CustomSkills))
+	for _, cs := range inv.CustomSkills {
+		customSkills = append(customSkills, cs.Skill)
+	}
+
 	return map[string]any{
-		"gold":        inv.Gold,
-		"items":       items,
-		"levelSkills": lvlSkills,
+		"gold":         inv.Gold,
+		"items":        items,
+		"levelSkills":  lvlSkills,
+		"customSkills": customSkills,
 	}
 }
 
@@ -81,6 +94,20 @@ func DeserializeInventory(rawData map[string]any) PlayerInventory {
 				Upgrades: int(data["upgrades"].(float64)),
 				Skill:    AVAILABLE_SKILLS[types.SkillPath(data["path"].(float64))][parsed][int(data["choice"].(float64))],
 			}
+		}
+	}
+
+	if rawCustom, okay := rawData["customSkills"].([]any); okay {
+		for _, entry := range rawCustom {
+			rawBytes, err := json.Marshal(entry)
+			if err != nil {
+				continue
+			}
+			var cs CustomSkill
+			if err := json.Unmarshal(rawBytes, &cs); err != nil {
+				continue
+			}
+			inv.CustomSkills[cs.UUID] = &CustomSkillInfo{CD: 0, Skill: &cs}
 		}
 	}
 
@@ -206,8 +233,9 @@ func (inv *PlayerInventory) UnlockSkill(lvl int, path types.SkillPath, choice in
 
 func GetDefaultInventory() PlayerInventory {
 	return PlayerInventory{
-		TempSkills:  make([]*types.WithExpire[types.PlayerSkill], 0),
-		Items:       make([]*types.PlayerItem, 0),
-		LevelSkills: make(map[int]*LevelSkillInfo),
+		TempSkills:   make([]*types.WithExpire[types.PlayerSkill], 0),
+		Items:        make([]*types.PlayerItem, 0),
+		LevelSkills:  make(map[int]*LevelSkillInfo),
+		CustomSkills: make(map[uuid.UUID]*CustomSkillInfo),
 	}
 }

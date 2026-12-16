@@ -107,7 +107,7 @@ func handleCommand(ctx context.Context, b *bot.Bot, m *models.Message) {
 				Fields: []types.Field{
 					{Title: "Start", Description: "/create &lt;nazwa&gt; — utwórz postać\n/link [kod] — połącz konto Discord i Telegram\n/info — statystyki i lokacja"},
 					{Title: "Świat i walka", Description: "/mapa — dostępne piętra i lokacje\n/travel — podróż do wybranej lokacji\n/szukaj — szukaj przeciwników\n/sklep — sklepy w aktualnej lokacji"},
-					{Title: "Postać", Description: "/skill — przegląd, odblokowanie i ulepszanie umiejętności\n/plecak — ekwipunek i złoto"},
+					{Title: "Postać", Description: "/skill — przegląd, odblokowanie i ulepszanie umiejętności\n/import &lt;kod&gt; — importuj własną umiejętność z kreatora\n/plecak — ekwipunek i złoto"},
 				},
 			}},
 		})
@@ -318,6 +318,28 @@ func handleCommand(ctx context.Context, b *bot.Bot, m *models.Message) {
 			Buttons: buttons,
 		})
 
+	case "import":
+		if args == "" {
+			sendReply(ctx, b, chatID, types.Message{Content: "Podaj kod umiejętności: /import &lt;kod&gt;"})
+			return
+		}
+		cs, err := inventory.DecodeCustomSkill(args)
+		if err != nil {
+			sendReply(ctx, b, chatID, types.Message{Content: "Błąd importu: " + err.Error()})
+			return
+		}
+		budget := inventory.CustomSkillBudgetForLevel(playerChar.XP.Level)
+		used, err := inventory.PriceAndValidate(cs, budget)
+		if err != nil {
+			sendReply(ctx, b, chatID, types.Message{Content: "Błąd walidacji: " + err.Error()})
+			return
+		}
+		playerChar.Inventory.CustomSkills[cs.UUID] = &inventory.CustomSkillInfo{
+			CD:    0,
+			Skill: cs,
+		}
+		sendReply(ctx, b, chatID, types.Message{Content: fmt.Sprintf("Zaimportowano umiejętność <b>%s</b> (%d/%d pkt)!", cs.Name, used, budget)})
+
 	case "skill":
 		sendReply(ctx, b, chatID, types.Message{
 			Content: fmt.Sprintf("Zarządzanie umiejętnościami (dostępne punkty: %d):", playerChar.GetAvailableSkillActions()),
@@ -526,21 +548,47 @@ func handleFightCallback(ctx context.Context, b *bot.Bot, chatID int64, msgID in
 				opts = append(opts, types.SelectOption{Label: sk.Skill.GetName(), Value: fmt.Sprintf("l|%d", sk.Skill.GetLevel())})
 			}
 		}
+		for _, cs := range pl.Inventory.CustomSkills {
+			if pl.CanUseSkill(cs.Skill) {
+				opts = append(opts, types.SelectOption{Label: "✨ " + cs.Skill.GetName(), Value: "c|" + cs.Skill.UUID.String()})
+			}
+		}
 		if len(opts) == 0 {
 			sendReply(ctx, b, chatID, types.Message{Content: "Brak dostępnych umiejętności"})
 			return
 		}
 		menuID := uuid.NewString()[:8]
 		World.Choices[menuID] = func(selected string) (types.Message, func()) {
-			lvl, err := strconv.Atoi(strings.Split(selected, "|")[1])
-			if err != nil {
-				return types.Message{Content: "Wystąpił nieoczekiwany błąd"}, nil
+			parts := strings.Split(selected, "|")
+			isForLevel := parts[0] == "l"
+			var lvl int
+			var customUUID uuid.UUID
+			var trigger types.Trigger
+
+			if isForLevel {
+				parsedLvl, err := strconv.Atoi(parts[1])
+				if err != nil {
+					return types.Message{Content: "Wystąpił nieoczekiwany błąd"}, nil
+				}
+				skillObj, ok := pl.Inventory.LevelSkills[parsedLvl]
+				if !ok {
+					return types.Message{Content: "Wystąpił nieoczekiwany błąd"}, nil
+				}
+				lvl = parsedLvl
+				trigger = skillObj.Skill.GetUpgradableTrigger(skillObj.Upgrades)
+			} else {
+				parsedID, err := uuid.Parse(parts[1])
+				if err != nil {
+					return types.Message{Content: "Wystąpił nieoczekiwany błąd"}, nil
+				}
+				cs, ok := pl.Inventory.CustomSkills[parsedID]
+				if !ok {
+					return types.Message{Content: "Wystąpił nieoczekiwany błąd"}, nil
+				}
+				customUUID = parsedID
+				trigger = cs.Skill.GetTrigger()
 			}
-			skillObj, ok := pl.Inventory.LevelSkills[lvl]
-			if !ok {
-				return types.Message{Content: "Wystąpił nieoczekiwany błąd"}, nil
-			}
-			trigger := skillObj.Skill.GetUpgradableTrigger(skillObj.Upgrades)
+
 			if trigger.Target == nil || trigger.Target.Target == types.TARGET_SELF {
 				skipTurn := trigger.Flags&types.FLAG_INSTANT_SKILL == 0
 				return types.Message{Content: "Użyto umiejętności!"}, func() {
@@ -548,7 +596,7 @@ func handleFightCallback(ctx context.Context, b *bot.Bot, chatID int64, msgID in
 						Event:       types.ACTION_SKILL,
 						Source:      pl.GetUUID(),
 						ConsumeTurn: &skipTurn,
-						Meta:        types.ActionSkillMeta{IsForLevel: true, Lvl: lvl},
+						Meta:        types.ActionSkillMeta{IsForLevel: isForLevel, Lvl: lvl, SkillUuid: customUUID},
 					}
 				}
 			}
@@ -579,7 +627,7 @@ func handleFightCallback(ctx context.Context, b *bot.Bot, chatID int64, msgID in
 						Source:      pl.GetUUID(),
 						Target:      pl.GetUUID(),
 						ConsumeTurn: &skipTurn,
-						Meta:        types.ActionSkillMeta{IsForLevel: true, Lvl: lvl, Targets: targetUUIDs},
+						Meta:        types.ActionSkillMeta{IsForLevel: isForLevel, Lvl: lvl, SkillUuid: customUUID, Targets: targetUUIDs},
 					}
 				}
 			}
@@ -597,7 +645,7 @@ func handleFightCallback(ctx context.Context, b *bot.Bot, chatID int64, msgID in
 						Source:      pl.GetUUID(),
 						Target:      pl.GetUUID(),
 						ConsumeTurn: &skipTurn,
-						Meta:        types.ActionSkillMeta{IsForLevel: true, Lvl: lvl, Targets: []uuid.UUID{uuid.MustParse(tVal)}},
+						Meta:        types.ActionSkillMeta{IsForLevel: isForLevel, Lvl: lvl, SkillUuid: customUUID, Targets: []uuid.UUID{uuid.MustParse(tVal)}},
 					}
 				}
 			}
@@ -705,7 +753,7 @@ func handleSkillCallback(ctx context.Context, b *bot.Bot, chatID int64, msgID in
 
 	switch {
 	case dataStr == "sk/show":
-		if len(pl.Inventory.LevelSkills) == 0 {
+		if len(pl.Inventory.LevelSkills) == 0 && len(pl.Inventory.CustomSkills) == 0 {
 			editReply(ctx, b, chatID, msgID, types.Message{Content: "Brak odblokowanych umiejętności."})
 			return
 		}
@@ -715,7 +763,7 @@ func handleSkillCallback(ctx context.Context, b *bot.Bot, chatID int64, msgID in
 		}
 		slices.Sort(lvls)
 
-		fields := make([]types.Field, 0, len(lvls))
+		fields := make([]types.Field, 0, len(lvls)+len(pl.Inventory.CustomSkills))
 		for _, lvl := range lvls {
 			info := pl.Inventory.LevelSkills[lvl]
 			name := info.Skill.GetName()
@@ -731,6 +779,12 @@ func handleSkillCallback(ctx context.Context, b *bot.Bot, chatID int64, msgID in
 			fields = append(fields, types.Field{
 				Title:       fmt.Sprintf("Lvl %d — %s", lvl, name),
 				Description: info.Skill.GetUpgradableDescription(info.Upgrades),
+			})
+		}
+		for _, cs := range pl.Inventory.CustomSkills {
+			fields = append(fields, types.Field{
+				Title:       fmt.Sprintf("✨ %s (CD:%d, Mana:%d)", cs.Skill.Name, cs.Skill.CD, cs.Skill.Cost),
+				Description: cs.Skill.Description,
 			})
 		}
 		editReply(ctx, b, chatID, msgID, types.Message{

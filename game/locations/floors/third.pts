@@ -1,0 +1,55 @@
+let Name = "piętro-3"
+let CID = ""
+let Default = "Lodowe Pustkowia"
+let Unlocked = false
+let CountsAsUnlocked = true
+
+let Locations = [
+  |>
+    Name: "Lodowe Pustkowia",
+    CID: "",
+    TP: true,
+    CityPart: false,
+    Unlocked: true,
+    Enemies: [
+      |>
+        MinNum: 1,
+        MaxNum: 2,
+        Enemy: "LV3_IceWolf"
+      <|,
+      |>
+        MinNum: 1,
+        MaxNum: 2,
+        Enemy: "LV3_FrostSpirit"
+      <|
+    ]
+  <|,
+  |>
+    Name: "Zamarznięty Las",
+    CID: "",
+    TP: true,
+    CityPart: false,
+    Unlocked: true,
+    Enemies: [
+      |>
+        MinNum: 1,
+        MaxNum: 2,
+        Enemy: "LV3_IceGolem"
+      <|
+    ]
+  <|,
+  |>
+    Name: "Sala Bossa: Lodowy Tron",
+    CID: "",
+    TP: true,
+    CityPart: false,
+    Unlocked: true,
+    Enemies: [
+      |>
+        MinNum: 1,
+        MaxNum: 1,
+        Enemy: "LV3_Boss_IceQueen"
+      <|
+    ]
+  <|
+]

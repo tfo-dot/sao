@@ -13,7 +13,7 @@ let Effects = [
     Execute: fun(owner, target, fightInstance, meta) = 
       |> Effects:
         [
-          |> Value: (PercentOf(GetStat(target, STATS_HP), 5)) + (PercentOf(GetStat(owner, STAT_AP), 10)), Type: 1, Percent: false <|
+          |> Value: (PercentOf(GetStat(target, STAT_HP), 5)) + (PercentOf(GetStat(owner, STAT_AP), 10)), Type: 1, Percent: false <|
         ]
       <|
   <|

@@ -1,0 +1,10 @@
+let Id = "LV3_IceGolem"
+let HP = 520
+let SPD = 50
+let ATK = 110
+let Name = "Lodowy Golem"
+
+let Loot = [
+  |> Type: LOOT_EXP, Count: 340 <|,
+  |> Type: LOOT_GOLD, Count: 400 <|
+]

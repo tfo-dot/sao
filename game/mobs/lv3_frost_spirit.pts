@@ -1,0 +1,33 @@
+let Id = "LV3_FrostSpirit"
+let HP = 330
+let SPD = 78
+let ATK = 100
+let Name = "Duch Mrozu"
+
+let Loot = [
+  |> Type: LOOT_EXP, Count: 280 <|,
+  |> Type: LOOT_GOLD, Count: 330 <|
+]
+
+let Action(mob, fight) {
+  let turn = GetTurnFor(fight, GetUUID(mob))
+
+  return if ((Modulo(turn, 3)) == 0) * ((turn == 1) == false) {
+    let target = GetRandomEnemy(fight, GetUUID(mob))
+
+    return
+      (DefaultAction(fight, mob)) +
+      |>
+        Event: ACTION_EFFECT,
+        Source: GetUUID(mob),
+        Target: target,
+        Meta: |>
+          Effect: EFFECT_DOT,
+          Value: 25,
+          Duration: 2
+        <|
+      <|
+  } else {
+    return DefaultAction(fight, mob)
+  }
+}

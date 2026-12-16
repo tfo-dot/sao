@@ -1,0 +1,55 @@
+let Name = "piętro-4"
+let CID = ""
+let Default = "Karmazynowe Bagna"
+let Unlocked = false
+let CountsAsUnlocked = true
+
+let Locations = [
+  |>
+    Name: "Karmazynowe Bagna",
+    CID: "",
+    TP: true,
+    CityPart: false,
+    Unlocked: true,
+    Enemies: [
+      |>
+        MinNum: 1,
+        MaxNum: 2,
+        Enemy: "LV4_SwampHydra"
+      <|,
+      |>
+        MinNum: 1,
+        MaxNum: 2,
+        Enemy: "LV4_VenomWisp"
+      <|
+    ]
+  <|,
+  |>
+    Name: "Zatopione Ruiny",
+    CID: "",
+    TP: true,
+    CityPart: false,
+    Unlocked: true,
+    Enemies: [
+      |>
+        MinNum: 1,
+        MaxNum: 2,
+        Enemy: "LV4_CursedKnight"
+      <|
+    ]
+  <|,
+  |>
+    Name: "Sala Bossa: Ołtarz Bagien",
+    CID: "",
+    TP: true,
+    CityPart: false,
+    Unlocked: true,
+    Enemies: [
+      |>
+        MinNum: 1,
+        MaxNum: 1,
+        Enemy: "LV4_Boss_PlagueLord"
+      <|
+    ]
+  <|
+]

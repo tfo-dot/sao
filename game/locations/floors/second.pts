@@ -84,5 +84,19 @@ let Locations = [
         Enemy: "LV2_Thief"
       <|
     ]
+  <|,
+  |>
+    Name: "Sala Bossa: Głębia Kopalni",
+    CID: "",
+    TP: true,
+    CityPart: false,
+    Unlocked: true,
+    Enemies: [
+      |>
+        MinNum: 1,
+        MaxNum: 1,
+        Enemy: "LV2_Boss_Kobold"
+      <|
+    ]
   <|
 ]

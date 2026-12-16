@@ -161,6 +161,14 @@ func AddFunctions(vm *parts.VM) {
 		return &uid
 	})
 
+	env.DefineFunction("GetStat", func(ent types.Entity, stat int) int {
+		return ent.GetStat(types.Stat(stat))
+	})
+
+	env.DefineFunction("GetCurrentHP", func(ent types.Entity) int {
+		return ent.GetCurrentHP()
+	})
+
 	env.DefineFunction("GenerateUUID", func() *uuid.UUID {
 		val := uuid.New()
 		return &val
@@ -168,6 +176,13 @@ func AddFunctions(vm *parts.VM) {
 
 	env.DefineFunction("PercentOf", func(value, percent int) int {
 		return utils.PercentOf(value, percent)
+	})
+
+	env.DefineFunction("Modulo", func(a, b int) int {
+		if b == 0 {
+			return 0
+		}
+		return a % b
 	})
 
 	env.DefineFunction("RandomInt", func(min, max int) int {

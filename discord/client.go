@@ -360,6 +360,14 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 				embed = embed.AddField(field.Field.Name, field.Field.Value, false)
 			}
 
+			for _, cs := range playerChar.Inventory.CustomSkills {
+				embed = embed.AddField(
+					fmt.Sprintf("✨ %s (CD:%d, Mana:%d)", cs.Skill.Name, cs.Skill.CD, cs.Skill.Cost),
+					cs.Skill.Description,
+					false,
+				)
+			}
+
 			event.CreateMessage(MessageEmbed(embed))
 
 			return
@@ -514,6 +522,28 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 				discord.NewMessageCreate().AddEmbeds(embed).AddActionRow(buttons...),
 			)
 
+		case "import":
+			code := interactionData.String("kod")
+			cs, err := inventory.DecodeCustomSkill(code)
+			if err != nil {
+				event.CreateMessage(MessageContent("Błąd importu: "+err.Error(), true))
+				return
+			}
+
+			budget := inventory.CustomSkillBudgetForLevel(playerChar.XP.Level)
+			used, err := inventory.PriceAndValidate(cs, budget)
+			if err != nil {
+				event.CreateMessage(MessageContent("Błąd walidacji: "+err.Error(), true))
+				return
+			}
+
+			playerChar.Inventory.CustomSkills[cs.UUID] = &inventory.CustomSkillInfo{
+				CD:    0,
+				Skill: cs,
+			}
+
+			event.CreateMessage(MessageContent(fmt.Sprintf("Zaimportowano umiejętność **%s** (%d/%d pkt)!", cs.Name, used, budget), true))
+			return
 		}
 	case "plecak":
 		switch *interactionData.SubCommandName {

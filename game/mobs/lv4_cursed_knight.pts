@@ -1,0 +1,10 @@
+let Id = "LV4_CursedKnight"
+let HP = 780
+let SPD = 74
+let ATK = 155
+let Name = "Przeklęty Rycerz"
+
+let Loot = [
+  |> Type: LOOT_EXP, Count: 520 <|,
+  |> Type: LOOT_GOLD, Count: 620 <|
+]

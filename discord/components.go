@@ -356,22 +356,44 @@ func ComponentHandler(event *events.ComponentInteractionCreate) {
 				}
 			}
 
+			for _, cs := range player.Inventory.CustomSkills {
+				if player.CanUseSkill(cs.Skill) {
+					options = append(options, discord.NewStringSelectMenuOption("✨ "+cs.Skill.GetName(), "c|"+cs.Skill.UUID.String()))
+				}
+			}
+
 			selectMenuUuid := uuid.New().String()
 
 			World.Choices[selectMenuUuid] = func(selected string) (types.Message, func()) {
-				value, err := strconv.Atoi(strings.Split(selected, "|")[1])
+				parts := strings.Split(selected, "|")
+				isForLevel := parts[0] == "l"
+				var lvl int
+				var customUUID uuid.UUID
+				var skillTrigger types.Trigger
 
-				if err != nil {
-					return types.Message{Content: "Wystąpił nieoczekiwany błąd"}, nil
+				if isForLevel {
+					value, err := strconv.Atoi(parts[1])
+					if err != nil {
+						return types.Message{Content: "Wystąpił nieoczekiwany błąd"}, nil
+					}
+					skillObj, skillExists := player.Inventory.LevelSkills[value]
+					if !skillExists {
+						return types.Message{Content: "Wystąpił nieoczekiwany błąd"}, nil
+					}
+					lvl = value
+					skillTrigger = skillObj.Skill.GetUpgradableTrigger(skillObj.Upgrades)
+				} else {
+					parsedID, err := uuid.Parse(parts[1])
+					if err != nil {
+						return types.Message{Content: "Wystąpił nieoczekiwany błąd"}, nil
+					}
+					cs, exists := player.Inventory.CustomSkills[parsedID]
+					if !exists {
+						return types.Message{Content: "Wystąpił nieoczekiwany błąd"}, nil
+					}
+					customUUID = parsedID
+					skillTrigger = cs.Skill.GetTrigger()
 				}
-
-				skillObj, skillExists := player.Inventory.LevelSkills[value]
-
-				if !skillExists {
-					return types.Message{Content: "Wystąpił nieoczekiwany błąd"}, nil
-				}
-
-				skillTrigger := skillObj.Skill.GetUpgradableTrigger(skillObj.Upgrades)
 
 				if skillTrigger.Target == nil || skillTrigger.Target.Target == types.TARGET_SELF {
 					skipTurn := skillTrigger.Flags&types.FLAG_INSTANT_SKILL == 0
@@ -381,7 +403,7 @@ func ComponentHandler(event *events.ComponentInteractionCreate) {
 							Event:       types.ACTION_SKILL,
 							Source:      player.GetUUID(),
 							ConsumeTurn: &skipTurn,
-							Meta:        types.ActionSkillMeta{IsForLevel: true, Lvl: value},
+							Meta:        types.ActionSkillMeta{IsForLevel: isForLevel, Lvl: lvl, SkillUuid: customUUID},
 						}
 					}
 				}
@@ -439,7 +461,7 @@ func ComponentHandler(event *events.ComponentInteractionCreate) {
 						Event:       types.ACTION_SKILL,
 						Source:      player.GetUUID(),
 						ConsumeTurn: &skipTurn,
-						Meta:        types.ActionSkillMeta{IsForLevel: true, Lvl: value, Targets: parsedUuids},
+						Meta:        types.ActionSkillMeta{IsForLevel: isForLevel, Lvl: lvl, SkillUuid: customUUID, Targets: parsedUuids},
 					}
 					if setSelfTarget {
 						action.Target = player.GetUUID()

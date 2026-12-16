@@ -1,0 +1,10 @@
+let Id = "LV5_LightSeraph"
+let HP = 900
+let SPD = 102
+let ATK = 195
+let Name = "Serafin Światła"
+
+let Loot = [
+  |> Type: LOOT_EXP, Count: 760 <|,
+  |> Type: LOOT_GOLD, Count: 900 <|
+]

@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SAO — Kreator Umiejętności</title>
+<style>
+:root{color-scheme:dark;--bg:#0f1219;--card:#181d29;--field:#10141f;--border:#2a3245;--accent:#5b8cff;--danger:#ff6b6b;--ok:#3ecf8e;--warn:#f2b84b;--text:#e6ebf5;--muted:#93a0b8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:16px 12px calc(190px + env(safe-area-inset-bottom))}
+.wrap{max-width:1080px;margin:0 auto;display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+h1{margin:0;font-size:1.4rem}h2{margin:0 0 12px;font-size:1.05rem}
+p{margin:4px 0;color:var(--muted);font-size:.9rem}
+main{display:grid;gap:14px;min-width:0}
+section,.action{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px}
+.action{background:#131824;margin-bottom:12px}
+input,textarea,select,button{font:inherit;color:var(--text)}
+input,textarea,select{width:100%;background:var(--field);border:1px solid var(--border);border-radius:10px;padding:10px;min-height:44px}
+textarea{resize:vertical;min-height:76px}
+button{min-height:44px;border:1px solid var(--border);border-radius:10px;background:#222b40;padding:8px 12px;cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.field{margin-top:12px}
+.lbl{display:flex;justify-content:space-between;gap:8px;font-size:.88rem;color:var(--muted);margin-bottom:5px}
+.chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:8px}
+.chips button{text-align:left;line-height:1.25}
+.chips small{display:block;color:var(--muted);font-size:.76rem}
+.chips button[aria-pressed=true]{background:#233a70;border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+button:disabled{cursor:not-allowed;background:transparent;border-style:dashed;color:#69748b}
+.chips button:disabled small{color:#69748b}
+.why{font-size:.8rem;color:var(--muted);margin:6px 0 0}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.step{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:4px}
+.step input{text-align:center;-moz-appearance:textfield}
+.step input::-webkit-inner-spin-button{display:none}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.check{display:flex;gap:10px;align-items:center;min-height:44px;margin-top:8px}
+.check input{width:22px;min-height:22px;accent-color:var(--accent)}
+.del{color:var(--danger)}
+.over,.bad{color:var(--danger)}.ok{color:var(--ok)}.warn{color:var(--warn)}
+aside{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--card);border-top:1px solid var(--border);padding:10px 12px calc(10px + env(safe-area-inset-bottom));max-height:75vh;overflow:auto}
+.total{font-size:1.5rem;font-weight:700}
+.lvl{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:.88rem}.lvl input{width:70px}
+meter{width:100%;height:10px}
+#copy{width:100%;background:#3567d6;border-color:var(--accent);font-weight:700;margin-top:6px}
+#copy:disabled{background:transparent;border-color:var(--border)}
+#msgs{font-size:.85rem}#msgs div{margin-top:4px}
+summary{cursor:pointer;color:var(--muted);padding:8px 0;font-size:.88rem}
+#break div{display:flex;justify-content:space-between;gap:10px;font-size:.85rem}
+#output{font:.8rem/1.4 ui-monospace,monospace;min-height:90px}
+#toast{position:fixed;top:calc(8px + env(safe-area-inset-top));left:12px;right:12px;max-width:520px;margin:auto;z-index:9;background:#2a3350;border:1px solid var(--accent);border-radius:12px;padding:10px 12px;font-size:.9rem;gap:10px;align-items:center;justify-content:space-between;display:flex}
+#toast[hidden]{display:none}
+@media(min-width:900px){
+ body{padding:24px}
+ .wrap{grid-template-columns:minmax(0,1fr) 320px;align-items:start}
+ header{grid-column:1/-1}
+ aside{position:sticky;top:16px;bottom:auto;border:1px solid var(--border);border-radius:14px;max-height:calc(100vh - 32px);padding:14px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+ <h1>⚔️ SAO — Kreator Umiejętności</h1>
+ <p>Zbuduj umiejętność, skopiuj kod i wklej go na Discordzie (<code>/skill import</code>) lub Telegramie (<code>/import</code>).</p>
+</header>
+<main>
+ <section>
+  <div class="lbl"><span>Zacznij od szablonu (opcjonalnie)</span></div>
+  <div class="chips" id="presets"></div>
+ </section>
+ <section>
+  <h2>Podstawy</h2>
+  <label class="lbl" for="name"><span>Nazwa</span><span id="nameLen"></span></label>
+  <input id="name" maxlength="50">
+  <div class="field"><label class="lbl" for="desc"><span>Opis</span><span id="descLen"></span></label><textarea id="desc" maxlength="300"></textarea></div>
+  <div class="field"><div class="lbl">Cel</div><div class="chips" id="targets"></div></div>
+  <div class="cols field" id="nums"></div>
+  <label class="check"><input type="checkbox" id="instant"> Natychmiastowa (+2 pkt)</label>
+ </section>
+ <section>
+  <h2>Mechanika specjalna</h2>
+  <div class="chips" id="mechs"></div>
+  <div class="why" id="mechWhy"></div>
+  <div class="field" id="param"></div>
+ </section>
+ <section>
+  <h2 id="actTitle">Akcje</h2>
+  <div id="actions"></div>
+  <button id="add" style="width:100%"></button>
+ </section>
+</main>
+<aside>
+ <div class="row">
+  <div><span class="total" id="pts"></span> <span id="max"></span></div>
+  <label class="lvl">Twój poziom <input id="lvl" type="number" inputmode="numeric" min="1" max="50" value="1"></label>
+ </div>
+ <meter id="meter" min="0"></meter>
+ <div id="msgs" aria-live="polite"></div>
+ <button id="copy"></button>
+ <details><summary>Szczegóły kosztu i kod</summary><div id="break"></div><textarea id="output" readonly aria-label="Kod umiejętności"></textarea></details>
+</aside>
+</div>
+<div id="toast" role="status" hidden><span></span><button>Cofnij</button></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const TARGETS = {enemy:["Jeden wróg",0],ally:["Sojusznik / Ja",0],self:["Tylko ja",0],dual:["Dual: sojusznik lub wróg",2],all_enemies:["Wszyscy wrogowie",3],all_allies:["Wszyscy sojusznicy",3]};
+const MECHS = {none:["Brak",0],every_n:["Co N-te użycie",1],stacks:["Stacki",1],mana_scale:["Skalowanie maną",2],damage_bank:["Bank obrażeń",3],cd_on_break:["CD po pęknięciu tarczy",-1]};
+const WHENS = {on_cast:"Przy użyciu",on_empowered:"Przy wzmocnieniu",on_hit:"Przy kolejnym trafieniu",on_got_hit:"Po otrzymaniu ciosu",on_break:"Po pęknięciu tarczy",on_kill:"Po zabójstwie"};
+const TYPES = {damage:"Obrażenia",heal:"Leczenie",shield:"Tarcza",stat_inc:"Buff statystyki",stat_dec:"Debuff statystyki",stun:"Ogłuszenie",reduce_cd:"Skróć CD",restore_mana:"Przywróć manę"};
+const STATS = ["AD","AP","SPD","DEF","MR","AGL","ATK_VAMP","OMNI_VAMP"];
+const HARM = ["damage","stun","stat_dec"], HELP = ["heal","shield","stat_inc"], OWN = ["reduce_cd","restore_mana"];
+const CAST = ["on_cast","on_empowered"], VALUE = ["damage","heal","shield"], BUFF = ["stat_inc","stat_dec"];
+
+const act = o => Object.assign({when:"on_cast",targetSide:"",type:"damage",stat:"AD",flat:0,adPct:0,apPct:0,hpPct:0,duration:1,dmgType:0}, o);
+const skill = (name,description,targetMode,cd,cost,type,param,actions) => ({name,description,targetMode,cd,cost,instant:false,mechanic:{type,param},actions:actions.map(act)});
+
+const PRESETS = {
+ "Pan cienia": () => skill("Pan cienia","Zadaje 40% AP + 10% AD. Co 2. użycie skraca CD o 1.","enemy",4,1,"every_n",2,[{adPct:10,apPct:40,dmgType:1},{when:"on_empowered",type:"reduce_cd",flat:1}]),
+ "Bariera": () => skill("Bariera","Tarcza 50 + 25% AP; zabójstwo przywraca 1 manę.","ally",3,1,"cd_on_break",0,[{type:"shield",flat:50,apPct:25,duration:2},{when:"on_kill",type:"restore_mana",flat:1}]),
+ "Mana zone": () => skill("Mana zone","Leczy sojusznika (5 + 5*mana) lub zadaje obrażenia wrogowi.","dual",3,2,"mana_scale",0,[{targetSide:"ally",type:"heal",flat:5},{targetSide:"enemy",flat:10,apPct:25,dmgType:1}]),
+ "Kontra Shi": () => skill("Kontra Shi","Zbiera 25% otrzymanych obrażeń i dodaje do kolejnego ataku.","enemy",3,1,"damage_bank",25,[{when:"on_hit",flat:10,adPct:25}])
+};
+
+let S = skill("Nowa umiejętność","Zadaje obrażenia wybranemu wrogowi.","enemy",3,1,"none",2,[{flat:20,adPct:25}]);
+let undoState = null, toastTimer;
+
+/* ---- Reguły dostępności (wynikają z custom.go) ---- */
+const friendly = () => ["self","ally","all_allies"].includes(S.targetMode);
+const hostile = () => ["enemy","all_enemies"].includes(S.targetMode);
+const empowers = () => ["every_n","stacks"].includes(S.mechanic.type);
+
+function whenWhy(w, a) {
+ if (w === "on_empowered" && !empowers()) return "wymaga mechaniki „Co N-te użycie” lub „Stacki”";
+ if (w === "on_break" && !S.actions.some(x => x !== a && x.type === "shield" && x.when !== "on_break")) return "wymaga tarczy w innej akcji";
+ return "";
+}
+function typeWhy(t, a) {
+ if (a.when === "on_kill" && !OWN.includes(t)) return "po zabójstwie cel już nie żyje";
+ if (HARM.includes(t)) {
+  if (friendly() && [...CAST,"on_break"].includes(a.when)) return "uderzyłoby w sojusznika";
+  if (S.targetMode === "dual" && a.when === "on_break" && !S.actions.some(x => x.type === "shield" && !CAST.includes(x.when) && x.when !== "on_break")) return "uderzyłoby w sojusznika z tarczą";
+ }
+ if (HELP.includes(t) && hostile() && CAST.includes(a.when)) return "wzmocniłoby wroga";
+ return "";
+}
+function mechWhy(m) {
+ if (m === "damage_bank" && !S.actions.some(a => a.type === "damage")) return "wymaga akcji „Obrażenia”";
+ if (m === "cd_on_break" && !S.actions.some(a => a.type === "shield")) return "wymaga akcji „Tarcza”";
+ if (m === "mana_scale" && S.cost < 1) return "wymaga kosztu many co najmniej 1";
+ return "";
+}
+const sides = a => S.targetMode !== "dual" || !CAST.includes(a.when) ? [""] : HARM.includes(a.type) ? ["enemy"] : HELP.includes(a.type) ? ["ally"] : ["","ally","enemy"];
+
+/* Poprawia wybory, które przestały być możliwe. Zwraca opis zmian. */
+function normalize() {
+ const notes = [];
+ for (let pass = 0; pass < 4; pass++) {
+  if (mechWhy(S.mechanic.type)) { notes.push(`Wyłączono mechanikę „${MECHS[S.mechanic.type][0]}” (${mechWhy(S.mechanic.type)}).`); S.mechanic.type = "none"; }
+  S.actions.forEach((a, i) => {
+   if (whenWhy(a.when, a)) { notes.push(`Akcja ${i+1}: moment zmieniony na „Przy użyciu”.`); a.when = "on_cast"; }
+   if (typeWhy(a.type, a)) {
+    const next = Object.keys(TYPES).find(t => !typeWhy(t, a));
+    notes.push(`Akcja ${i+1}: „${TYPES[a.type]}” → „${TYPES[next]}” (${typeWhy(a.type, a)}).`); a.type = next;
+   }
+   if (!sides(a).includes(a.targetSide)) a.targetSide = sides(a)[0];
+  });
+ }
+ return notes;
+}
+
+/* ---- Eksport i koszt ---- */
+const int = (v, min, max = 1e6) => Math.min(max, Math.max(min, Math.trunc(+v) || 0));
+const PARAM = {every_n:[2,5,"Co które użycie (N)"],stacks:[2,5,"Ile ładunków (N)"],damage_bank:[5,50,"Procent obrażeń do banku"]};
+
+function output() {
+ const m = S.mechanic.type, p = PARAM[m];
+ return {
+  name: S.name.trim(), description: S.description.trim(), targetMode: S.targetMode,
+  cd: int(S.cd,0,15), cost: int(S.cost,0,10), instant: S.instant,
+  mechanic: {type: m, param: p ? int(S.mechanic.param,p[0],p[1]) : 0},
+  actions: S.actions.map(a => {
+   const scales = VALUE.includes(a.type) || BUFF.includes(a.type);
+   const counts = OWN.includes(a.type);
+   return {
+    when: a.when, targetSide: a.targetSide, type: a.type,
+    stat: BUFF.includes(a.type) ? a.stat : "AD",
+    flat: scales ? int(a.flat,0) : counts ? int(a.flat,1) : 0,
+    adPct: scales ? int(a.adPct,0) : 0, apPct: scales ? int(a.apPct,0) : 0, hpPct: scales ? int(a.hpPct,0) : 0,
+    duration: [...BUFF,"shield","stun"].includes(a.type) ? int(a.duration,1) : 1,
+    dmgType: a.type === "damage" ? a.dmgType : 0
+   };
+  })
+ };
+}
+
+function actionPrice(a) {
+ if (VALUE.includes(a.type)) return 2 + Math.floor(a.flat/20) + Math.floor((a.adPct+a.apPct)/25) + Math.floor(a.hpPct/5) + (a.type === "damage" && a.dmgType === 2 ? 2 : 0);
+ if (BUFF.includes(a.type)) return 1 + Math.floor(a.flat/10) + Math.max(1,a.duration);
+ if (a.type === "stun") return 4 * Math.max(1,a.duration);
+ return 3 * Math.max(1,a.flat);
+}
+const cdPrice = cd => cd === 0 ? 4 : cd > 3 ? -Math.min(4,cd-3) : 0;
+const costPrice = c => c === 0 ? 2 : c > 1 ? -Math.min(4,(c-1)*2) : 0;
+const signed = n => (n > 0 ? "+" : "") + n + " pkt";
+
+function b64url(str) {
+ let bin = "";
+ new TextEncoder().encode(str).forEach(b => bin += String.fromCharCode(b));
+ return btoa(bin).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+
+/* ---- Widok ---- */
+function chip(box, id, label, sub, on, why, click) {
+ const b = document.createElement("button");
+ b.type = "button"; b.id = id; b.disabled = !!why;
+ b.setAttribute("aria-pressed", on);
+ b.innerHTML = label + (why || sub ? `<small>${why ? "🔒 " + why : sub}</small>` : "");
+ b.onclick = click;
+ box.appendChild(b);
+}
+
+function stepper(label, obj, key, min, max = 1e6, step = 1, done) {
+ const el = document.createElement("div");
+ el.innerHTML = `<div class="lbl"><span>${label}</span><span></span></div><div class="step"><button type="button" aria-label="Mniej: ${label}">−</button><input type="number" inputmode="numeric" aria-label="${label}"><button type="button" aria-label="Więcej: ${label}">+</button></div>`;
+ const input = el.querySelector("input"), [minus, plus] = el.querySelectorAll("button");
+ const show = () => { input.value = obj[key] = int(obj[key],min,max); minus.disabled = +input.value <= min; plus.disabled = +input.value >= max; };
+ const commit = v => { obj[key] = v; show(); done ? done() : refresh(); };
+ minus.onclick = () => commit(int(obj[key],min,max) - step);
+ plus.onclick = () => commit(int(obj[key],min,max) + step);
+ input.oninput = () => { obj[key] = input.value; refresh(); };
+ input.onchange = () => commit(input.value);
+ show();
+ return el;
+}
+
+/* Każda zmiana wyboru przechodzi tędy, żeby dało się ją cofnąć. */
+function change(fn, message) {
+ const before = JSON.stringify(S);
+ fn();
+ const notes = normalize();
+ if (notes.length || message) toast([message, ...new Set(notes)].filter(Boolean).join(" "), before);
+ render();
+}
+function toast(text, before) {
+ undoState = before;
+ $("toast").firstChild.textContent = text;
+ $("toast").hidden = false;
+ clearTimeout(toastTimer);
+ toastTimer = setTimeout(() => $("toast").hidden = true, 7000);
+}
+
+function render() {
+ const focused = document.activeElement.id;
+ $("name").value = S.name; $("desc").value = S.description; $("instant").checked = S.instant;
+
+ $("targets").innerHTML = "";
+ for (const [k,[label,p]] of Object.entries(TARGETS))
+  chip($("targets"), "t-"+k, label, p ? signed(p) : "", S.targetMode === k, "", () => change(() => S.targetMode = k));
+
+ $("nums").replaceChildren(
+  stepper("Cooldown (tury)", S, "cd", 0, 15, 1, () => change(() => {})),
+  stepper("Koszt many", S, "cost", 0, 10, 1, () => change(() => {})));
+
+ $("mechs").innerHTML = "";
+ for (const [k,[label,p]] of Object.entries(MECHS))
+  chip($("mechs"), "m-"+k, label, p ? signed(p) : "", S.mechanic.type === k, mechWhy(k), () => change(() => {
+   S.mechanic.type = k;
+   if (PARAM[k]) S.mechanic.param = k === "damage_bank" ? 25 : 2;
+  }));
+ const m = S.mechanic.type, p = PARAM[m];
+ $("param").replaceChildren(...(p ? [stepper(p[2], S.mechanic, "param", p[0], p[1], m === "damage_bank" ? 5 : 1)] : []));
+ $("mechWhy").textContent = {every_n:"Wzmocnienie uruchamia akcje „Przy wzmocnieniu”.",stacks:"Po zebraniu ładunków uruchamiają się akcje „Przy wzmocnieniu”.",mana_scale:"+5 do wartości za każdy punkt many wydany na tę umiejętność w walce.",damage_bank:"Zebrane obrażenia zostaną dodane do akcji „Obrażenia”."}[m] || "";
+
+ $("actions").innerHTML = "";
+ S.actions.forEach((a, i) => {
+  const card = document.createElement("div");
+  card.className = "action";
+  card.innerHTML = `<div class="row"><strong>Akcja ${i+1} <span class="price"></span></strong><button type="button" class="del">Usuń</button></div><div class="field"><div class="lbl">Kiedy</div><div class="chips"></div></div><div class="field"><div class="lbl">Co robi</div><div class="chips"></div></div><div class="field side"></div><div class="cols field"></div>`;
+  const del = card.querySelector(".del");
+  del.disabled = S.actions.length <= 1;
+  del.onclick = () => change(() => S.actions.splice(i,1), `Usunięto akcję ${i+1}.`);
+  const [whens, types] = card.querySelectorAll(".chips");
+  for (const [k,label] of Object.entries(WHENS))
+   chip(whens, `w${i}-${k}`, label, "", a.when === k, whenWhy(k,a), () => change(() => a.when = k));
+  for (const [k,label] of Object.entries(TYPES))
+   chip(types, `y${i}-${k}`, label, "", a.type === k, typeWhy(k,a), () => change(() => a.type = k));
+
+  const side = card.querySelector(".side");
+  if (S.targetMode === "dual" && CAST.includes(a.when)) {
+   side.innerHTML = `<div class="lbl">Na kogo działa (tryb Dual)</div><div class="chips"></div>`;
+   for (const [k,label] of [["","Zawsze"],["ally","Gdy celem sojusznik"],["enemy","Gdy celem wróg"]])
+    chip(side.lastChild, `s${i}-${k}`, label, "", a.targetSide === k, sides(a).includes(k) ? "" : "nie pasuje do tego efektu", () => change(() => a.targetSide = k));
+  }
+
+  const cols = card.querySelector(".cols");
+  const select = (label, options, key, number) => {
+   const el = document.createElement("label");
+   el.innerHTML = `<div class="lbl">${label}</div><select>${options.map(([v,t]) => `<option value="${v}">${t}</option>`).join("")}</select>`;
+   const s = el.querySelector("select");
+   s.value = a[key];
+   s.onchange = () => { a[key] = number ? +s.value : s.value; refresh(); };
+   cols.appendChild(el);
+  };
+  const num = (label, key, min, step) => cols.appendChild(stepper(label, a, key, min, 1e6, step));
+  if (BUFF.includes(a.type)) select("Statystyka", STATS.map(s => [s,s]), "stat");
+  if (VALUE.includes(a.type) || BUFF.includes(a.type)) {
+   num("Stała wartość","flat",0,5); num("% AD","adPct",0,5); num("% AP","apPct",0,5); num("% HP","hpPct",0,5);
+  }
+  if (a.type === "damage") select("Typ obrażeń", [[0,"Fizyczne"],[1,"Magiczne"],[2,"Nieuchronne (+2 pkt)"]], "dmgType", true);
+  if ([...BUFF,"shield","stun"].includes(a.type)) num("Czas trwania (tury)","duration",1,1);
+  if (a.type === "reduce_cd") num("O ile tur","flat",1,1);
+  if (a.type === "restore_mana") num("Ile many","flat",1,1);
+  $("actions").appendChild(card);
+ });
+
+ $("actTitle").textContent = `Akcje (${S.actions.length} z 6)`;
+ $("add").disabled = S.actions.length >= 6;
+ $("add").textContent = S.actions.length >= 6 ? "Osiągnięto limit 6 akcji" : "+ Dodaj akcję";
+ refresh();
+ if (focused && $(focused)) $(focused).focus({preventScroll:true});
+}
+
+/* Odświeża koszt, błędy i kod bez przebudowy pól (nie gubi klawiatury). */
+function refresh() {
+ const o = output(), bytes = s => new TextEncoder().encode(s).length;
+ const items = [["Cel",TARGETS[o.targetMode][1]],["Natychmiastowa",o.instant?2:0],["Cooldown",cdPrice(o.cd)],["Koszt many",costPrice(o.cost)],["Mechanika",MECHS[o.mechanic.type][1]],
+  ...o.actions.map((a,i) => [`Akcja ${i+1}: ${TYPES[a.type]}`, actionPrice(a)])];
+ const pts = Math.max(1, items.reduce((sum,x) => sum + x[1], 0));
+ const budget = 10 + (int($("lvl").value,1,50) - 1) * 2;
+ $("pts").textContent = pts + " pkt";
+ $("pts").className = "total " + (pts > budget ? "over" : "ok");
+ $("max").textContent = "z " + budget;
+ $("meter").max = budget; $("meter").high = budget; $("meter").value = Math.min(pts,budget);
+ $("break").innerHTML = items.filter(x => x[1]).map(x => `<div><span>${x[0]}</span><span>${signed(x[1])}</span></div>`).join("");
+ document.querySelectorAll(".price").forEach((el,i) => el.textContent = `(${actionPrice(o.actions[i])} pkt)`);
+
+ // Gra liczy długość w bajtach: polskie znaki zajmują po 2.
+ const n = bytes(o.name), d = bytes(o.description);
+ $("nameLen").textContent = `${n}/50`; $("nameLen").className = n > 50 ? "bad" : "";
+ $("descLen").textContent = `${d}/300`; $("descLen").className = d > 300 ? "bad" : "";
+
+ const errors = [], warns = [];
+ if (!n) errors.push("Wpisz nazwę.");
+ if (n > 50) errors.push("Nazwa za długa (polskie znaki liczą się podwójnie).");
+ if (d > 300) errors.push("Opis za długi (polskie znaki liczą się podwójnie).");
+ if (pts > budget) errors.push(`Za drogo o ${pts - budget} pkt.`);
+ if (["every_n","stacks"].includes(o.mechanic.type) && !o.actions.some(a => a.when === "on_empowered")) warns.push("Mechanika nic nie zrobi bez akcji „Przy wzmocnieniu”.");
+ o.actions.forEach((a,i) => { if ((VALUE.includes(a.type) || BUFF.includes(a.type)) && !(a.flat+a.adPct+a.apPct+a.hpPct)) warns.push(`Akcja ${i+1} ma zerową wartość.`); });
+ $("msgs").innerHTML = errors.map(t => `<div class="bad">⛔ ${t}</div>`).join("") + warns.map(t => `<div class="warn">⚠️ ${t}</div>`).join("");
+
+ $("copy").disabled = errors.length > 0;
+ $("copy").textContent = errors.length ? "Popraw błędy, aby skopiować" : "📋 Kopiuj kod";
+ $("output").value = errors.length ? "" : "SAO1:" + b64url(JSON.stringify(o));
+}
+
+$("name").oninput = e => { S.name = e.target.value; refresh(); };
+$("desc").oninput = e => { S.description = e.target.value; refresh(); };
+$("instant").onchange = e => { S.instant = e.target.checked; refresh(); };
+$("lvl").oninput = refresh;
+$("lvl").onchange = e => { e.target.value = int(e.target.value,1,50); refresh(); };
+$("add").onclick = () => {
+ const a = act({adPct:25});
+ S.actions.push(a);
+ a.type = Object.keys(TYPES).find(t => !typeWhy(t,a));
+ a.targetSide = sides(a)[0];
+ render();
+};
+$("toast").lastChild.onclick = () => { S = JSON.parse(undoState); $("toast").hidden = true; render(); };
+$("copy").onclick = async () => {
+ const box = $("output");
+ try { await navigator.clipboard.writeText(box.value); }
+ catch {
+  box.closest("details").open = true; box.select();
+  if (!document.execCommand("copy")) { $("copy").textContent = "Zaznacz i skopiuj kod poniżej"; return; }
+ }
+ $("copy").textContent = "✅ Skopiowano!";
+ setTimeout(refresh, 2000);
+};
+for (const [name, make] of Object.entries(PRESETS))
+ chip($("presets"), "p-"+name, name, "", false, "", () => change(() => S = make(), `Wczytano szablon „${name}”.`));
+$("presets").querySelectorAll("button").forEach(b => b.removeAttribute("aria-pressed"));
+
+render();
+</script>
+</body>
+</html>

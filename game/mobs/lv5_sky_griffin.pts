@@ -1,0 +1,10 @@
+let Id = "LV5_SkyGriffin"
+let HP = 950
+let SPD = 95
+let ATK = 185
+let Name = "Niebiański Gryf"
+
+let Loot = [
+  |> Type: LOOT_EXP, Count: 720 <|,
+  |> Type: LOOT_GOLD, Count: 850 <|
+]

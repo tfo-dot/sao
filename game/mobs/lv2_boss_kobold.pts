@@ -1,0 +1,34 @@
+let Id = "LV2_Boss_Kobold"
+let HP = 420
+let SPD = 65
+let ATK = 95
+let Name = "Król Koboldów"
+let UnlocksFloor = "piętro-3"
+
+let Loot = [
+  |> Type: LOOT_EXP, Count: 350 <|,
+  |> Type: LOOT_GOLD, Count: 450 <|
+]
+
+let Action(mob, fight) {
+  let turn = GetTurnFor(fight, GetUUID(mob))
+
+  return if ((Modulo(turn, 3)) == 0) * ((turn == 1) == false) {
+    let target = GetRandomEnemy(fight, GetUUID(mob))
+
+    return
+      (DefaultAction(fight, mob)) +
+      |>
+        Event: ACTION_EFFECT,
+        Source: GetUUID(mob),
+        Target: target,
+        Meta: |>
+          Effect: EFFECT_DOT,
+          Value: 30,
+          Duration: 3
+        <|
+      <|
+  } else {
+    return DefaultAction(fight, mob)
+  }
+}

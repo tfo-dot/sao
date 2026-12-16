@@ -1,0 +1,33 @@
+let Id = "LV5_Boss_Archon"
+let HP = 1650
+let SPD = 100
+let ATK = 230
+let Name = "Upadły Archont"
+
+let Loot = [
+  |> Type: LOOT_EXP, Count: 1500 <|,
+  |> Type: LOOT_GOLD, Count: 2000 <|
+]
+
+let Action(mob, fight) {
+  let turn = GetTurnFor(fight, GetUUID(mob))
+
+  return if ((Modulo(turn, 2)) == 0) * ((turn == 1) == false) {
+    let target = GetRandomEnemy(fight, GetUUID(mob))
+
+    return
+      (DefaultAction(fight, mob)) +
+      |>
+        Event: ACTION_EFFECT,
+        Source: GetUUID(mob),
+        Target: target,
+        Meta: |>
+          Effect: EFFECT_DOT,
+          Value: 75,
+          Duration: 3
+        <|
+      <|
+  } else {
+    return DefaultAction(fight, mob)
+  }
+}

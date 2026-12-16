@@ -1,0 +1,10 @@
+let Id = "LV5_AstralSentinel"
+let HP = 1200
+let SPD = 88
+let ATK = 205
+let Name = "Astralny Strażnik"
+
+let Loot = [
+  |> Type: LOOT_EXP, Count: 840 <|,
+  |> Type: LOOT_GOLD, Count: 1050 <|
+]

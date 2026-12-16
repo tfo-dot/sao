@@ -1,0 +1,10 @@
+let Id = "LV4_SwampHydra"
+let HP = 640
+let SPD = 78
+let ATK = 135
+let Name = "Bagienna Hydra"
+
+let Loot = [
+  |> Type: LOOT_EXP, Count: 430 <|,
+  |> Type: LOOT_GOLD, Count: 500 <|
+]

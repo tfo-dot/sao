@@ -236,8 +236,10 @@ type PlayerEntity interface {
 
 	GetUpgrades(int) int
 	GetLvlSkill(int) PlayerSkill
+	GetCustomSkill(uuid.UUID) PlayerSkill
 
 	SetLvlCD(int, int)
+	SetCustomCD(uuid.UUID, int)
 	GetLvlCD(int) int
 
 	SetDefendingState(bool)

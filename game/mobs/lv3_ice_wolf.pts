@@ -1,0 +1,10 @@
+let Id = "LV3_IceWolf"
+let HP = 360
+let SPD = 72
+let ATK = 90
+let Name = "Lodowy Wilk"
+
+let Loot = [
+  |> Type: LOOT_EXP, Count: 260 <|,
+  |> Type: LOOT_GOLD, Count: 300 <|
+]

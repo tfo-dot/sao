@@ -1,0 +1,55 @@
+let Name = "piętro-5"
+let CID = ""
+let Default = "Złote Schody"
+let Unlocked = false
+let CountsAsUnlocked = true
+
+let Locations = [
+  |>
+    Name: "Złote Schody",
+    CID: "",
+    TP: true,
+    CityPart: false,
+    Unlocked: true,
+    Enemies: [
+      |>
+        MinNum: 1,
+        MaxNum: 2,
+        Enemy: "LV5_SkyGriffin"
+      <|,
+      |>
+        MinNum: 1,
+        MaxNum: 2,
+        Enemy: "LV5_LightSeraph"
+      <|
+    ]
+  <|,
+  |>
+    Name: "Komnata Prób",
+    CID: "",
+    TP: true,
+    CityPart: false,
+    Unlocked: true,
+    Enemies: [
+      |>
+        MinNum: 1,
+        MaxNum: 2,
+        Enemy: "LV5_AstralSentinel"
+      <|
+    ]
+  <|,
+  |>
+    Name: "Sala Bossa: Szczyt Wieży",
+    CID: "",
+    TP: true,
+    CityPart: false,
+    Unlocked: true,
+    Enemies: [
+      |>
+        MinNum: 1,
+        MaxNum: 1,
+        Enemy: "LV5_Boss_Archon"
+      <|
+    ]
+  <|
+]

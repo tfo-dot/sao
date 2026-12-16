@@ -1,0 +1,34 @@
+let Id = "LV3_Boss_IceQueen"
+let HP = 720
+let SPD = 75
+let ATK = 130
+let Name = "Królowa Lodu"
+let UnlocksFloor = "piętro-4"
+
+let Loot = [
+  |> Type: LOOT_EXP, Count: 600 <|,
+  |> Type: LOOT_GOLD, Count: 750 <|
+]
+
+let Action(mob, fight) {
+  let turn = GetTurnFor(fight, GetUUID(mob))
+
+  return if ((Modulo(turn, 3)) == 0) * ((turn == 1) == false) {
+    let target = GetRandomEnemy(fight, GetUUID(mob))
+
+    return
+      (DefaultAction(fight, mob)) +
+      |>
+        Event: ACTION_EFFECT,
+        Source: GetUUID(mob),
+        Target: target,
+        Meta: |>
+          Effect: EFFECT_DOT,
+          Value: 40,
+          Duration: 3
+        <|
+      <|
+  } else {
+    return DefaultAction(fight, mob)
+  }
+}

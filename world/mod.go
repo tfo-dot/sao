@@ -687,6 +687,11 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 					filteredSkillsCount++
 				}
 			}
+			for _, cs := range player.Inventory.CustomSkills {
+				if player.CanUseSkill(cs.Skill) {
+					filteredSkillsCount++
+				}
+			}
 			skillButton := types.Button{
 				Label:    "Skill",
 				CustomID: fmt.Sprintf("f/skill/%s", targetUserID),

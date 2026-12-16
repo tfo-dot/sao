@@ -1,0 +1,34 @@
+let Id = "LV4_Boss_PlagueLord"
+let HP = 1100
+let SPD = 85
+let ATK = 175
+let Name = "Władca Plagi"
+let UnlocksFloor = "piętro-5"
+
+let Loot = [
+  |> Type: LOOT_EXP, Count: 950 <|,
+  |> Type: LOOT_GOLD, Count: 1200 <|
+]
+
+let Action(mob, fight) {
+  let turn = GetTurnFor(fight, GetUUID(mob))
+
+  return if ((Modulo(turn, 2)) == 0) * ((turn == 1) == false) {
+    let target = GetRandomEnemy(fight, GetUUID(mob))
+
+    return
+      (DefaultAction(fight, mob)) +
+      |>
+        Event: ACTION_EFFECT,
+        Source: GetUUID(mob),
+        Target: target,
+        Meta: |>
+          Effect: EFFECT_DOT,
+          Value: 55,
+          Duration: 3
+        <|
+      <|
+  } else {
+    return DefaultAction(fight, mob)
+  }
+}

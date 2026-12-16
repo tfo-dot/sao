@@ -97,6 +97,17 @@ var DISCORD_COMMANDS = []discord.ApplicationCommandCreate{
 					},
 				},
 			},
+			discord.ApplicationCommandOptionSubCommand{
+				Name:        "import",
+				Description: "Importuj własną umiejętność z kreatora",
+				Options: []discord.ApplicationCommandOption{
+					discord.ApplicationCommandOptionString{
+						Name:        "kod",
+						Description: "Kod umiejętności (SAO1:...)",
+						Required:    true,
+					},
+				},
+			},
 		},
 	},
 	discord.SlashCommandCreate{
