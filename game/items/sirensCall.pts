@@ -1,0 +1,36 @@
+let ReservedUIDs = [
+  "00000000-0000-0000-0000-000000000016",
+  "00000000-0000-0001-0000-000000000016"
+]
+
+let UUID = ReservedUIDs[0]
+let Name = "Syreni śpiew"
+let Description = "Leczenie i tarcze przeskakują na sojusznika"
+
+let Stats = |> HEAL_POWER: 10, AP: 40, HP: 50 <|
+
+let Effects = [
+  |>
+    Trigger: |> Type: TRIGGER_PASSIVE, Event: TRIGGER_HEAL_OTHER <|,
+    UUID: ReservedUIDs[1],
+    Execute: fun(owner, target, fightInstance, meta) {
+      let healTarget = GetRandomAllyExcept(fightInstance, GetUUID(owner), GetUUID(target))
+      if healTarget == (0-1) {
+        return |> <|
+      }
+
+      let healValue = PercentOf(meta.Value, 10)
+
+      HandleAction(fightInstance, |>
+        Event: ACTION_EFFECT,
+        Source: GetUUID(owner),
+        Target: healTarget,
+        Meta: |>
+          Effect: EFFECT_HEAL,
+          Value: healValue,
+          Duration: 0
+        <|
+      <|)
+    }
+  <|
+]

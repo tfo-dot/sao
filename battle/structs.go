@@ -338,17 +338,29 @@ func (f *Fight) HandleActionSkill(act types.Action) {
 		}, nil)
 	}
 
+	ctx := types.SkillContext{
+		Owner:  sourceEntity.(types.PlayerEntity),
+		Target: f.Entities[act.Target].Entity,
+		Fight:  f,
+	}
+
+	if skill.IsLevelSkill() {
+		ctx.Upgrades = ctx.Owner.GetUpgrades(skill.(types.PlayerSkillUpgradable).GetLevel())
+	}
+
 	if len(skillUsageMeta.Targets) > 0 {
 		for _, target := range skillUsageMeta.Targets {
 			if skill.IsLevelSkill() {
-				skill.(types.PlayerSkillUpgradable).UpgradableExecute(sourceEntity.(types.PlayerEntity), f.Entities[target].Entity, f, nil)
+				ctx.Target = f.Entities[target].Entity
+
+				skill.(types.PlayerSkillUpgradable).UpgradableExecute(ctx)
 			} else {
 				skill.Execute(sourceEntity.(types.PlayerEntity), f.Entities[target].Entity, f, nil)
 			}
 		}
 	} else {
 		if skill.IsLevelSkill() {
-			skill.(types.PlayerSkillUpgradable).UpgradableExecute(sourceEntity.(types.PlayerEntity), f.Entities[act.Target].Entity, f, nil)
+			skill.(types.PlayerSkillUpgradable).UpgradableExecute(ctx)
 		} else {
 			skill.Execute(sourceEntity.(types.PlayerEntity), f.Entities[act.Target].Entity, f, nil)
 		}

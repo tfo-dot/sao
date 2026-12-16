@@ -8,51 +8,51 @@ import (
 
 var AVAILABLE_SKILLS = map[types.SkillPath]map[int][]types.PlayerSkillUpgradable{
 	types.PathDamage: {
-		1: []types.PlayerSkillUpgradable{DMG_LVL_1{}},
-		2: []types.PlayerSkillUpgradable{DMG_LVL_2{}},
-		3: []types.PlayerSkillUpgradable{DMG_LVL_3{}},
-		4: []types.PlayerSkillUpgradable{DMG_LVL_4{}},
-		5: []types.PlayerSkillUpgradable{DMG_LVL_5{}},
-		6: []types.PlayerSkillUpgradable{DMG_LVL_6{}},
+		1: []types.PlayerSkillUpgradable{DMG_LVL_1},
+		2: []types.PlayerSkillUpgradable{DMG_LVL_2},
+		3: []types.PlayerSkillUpgradable{DMG_LVL_3},
+		4: []types.PlayerSkillUpgradable{DMG_LVL_4},
+		5: []types.PlayerSkillUpgradable{DMG_LVL_5},
+		6: []types.PlayerSkillUpgradable{DMG_LVL_6},
 		10: []types.PlayerSkillUpgradable{
-			DMG_ULT_1{},
-			DMG_ULT_2{},
+			DMG_ULT_1,
+			DMG_ULT_2,
 		},
 	},
 	types.PathEndurance: {
-		1: []types.PlayerSkillUpgradable{END_LVL_1{}},
-		2: []types.PlayerSkillUpgradable{END_LVL_2{}},
-		3: []types.PlayerSkillUpgradable{END_LVL_3{}},
-		4: []types.PlayerSkillUpgradable{END_LVL_4{}},
-		5: []types.PlayerSkillUpgradable{END_LVL_5{}},
-		6: []types.PlayerSkillUpgradable{END_LVL_6{}},
+		1: []types.PlayerSkillUpgradable{END_LVL_1},
+		2: []types.PlayerSkillUpgradable{END_LVL_2},
+		3: []types.PlayerSkillUpgradable{END_LVL_3},
+		4: []types.PlayerSkillUpgradable{END_LVL_4},
+		5: []types.PlayerSkillUpgradable{END_LVL_5},
+		6: []types.PlayerSkillUpgradable{END_LVL_6},
 		10: []types.PlayerSkillUpgradable{
-			END_ULT_1{},
-			END_ULT_2{},
+			END_ULT_1,
+			END_ULT_2,
 		},
 	},
 	types.PathControl: {
-		1: []types.PlayerSkillUpgradable{CON_LVL_1{}},
-		2: []types.PlayerSkillUpgradable{CON_LVL_2{}},
-		3: []types.PlayerSkillUpgradable{CON_LVL_3{}},
-		4: []types.PlayerSkillUpgradable{CON_LVL_4{}},
-		5: []types.PlayerSkillUpgradable{CON_LVL_5{}},
-		6: []types.PlayerSkillUpgradable{CON_LVL_6{}},
+		1: []types.PlayerSkillUpgradable{CON_LVL_1},
+		2: []types.PlayerSkillUpgradable{CON_LVL_2},
+		3: []types.PlayerSkillUpgradable{CON_LVL_3},
+		4: []types.PlayerSkillUpgradable{CON_LVL_4},
+		5: []types.PlayerSkillUpgradable{CON_LVL_5},
+		6: []types.PlayerSkillUpgradable{CON_LVL_6},
 		10: []types.PlayerSkillUpgradable{
-			CON_ULT_1{},
-			CON_ULT_2{},
+			CON_ULT_1,
+			CON_ULT_2,
 		},
 	},
 	types.PathSpecial: {
-		1: []types.PlayerSkillUpgradable{SPC_LVL_1{}},
-		2: []types.PlayerSkillUpgradable{SPC_LVL_2{}},
-		3: []types.PlayerSkillUpgradable{SPC_LVL_3{}},
-		4: []types.PlayerSkillUpgradable{SPC_LVL_4{}},
-		5: []types.PlayerSkillUpgradable{SPC_LVL_5{}},
-		6: []types.PlayerSkillUpgradable{SPC_LVL_6{}},
+		1: []types.PlayerSkillUpgradable{SPC_LVL_1},
+		2: []types.PlayerSkillUpgradable{SPC_LVL_2},
+		3: []types.PlayerSkillUpgradable{SPC_LVL_3},
+		4: []types.PlayerSkillUpgradable{SPC_LVL_4},
+		5: []types.PlayerSkillUpgradable{SPC_LVL_5},
+		6: []types.PlayerSkillUpgradable{SPC_LVL_6},
 		10: []types.PlayerSkillUpgradable{
-			SPC_ULT_1{},
-			SPC_ULT_2{},
+			SPC_ULT_1,
+			SPC_ULT_2,
 		},
 	},
 }
@@ -66,128 +66,181 @@ var BaseCooldowns = map[int]int{
 	6: 4,
 }
 
+type SkillDef struct {
+	Name        string
+	Description string
+	Level       int
+	Path        types.SkillPath
+	Cost        int
+	CD          int
+	Trigger     types.Trigger
+	Upgrades    []types.PlayerSkillUpgrade
+	Events      map[types.CustomTrigger]func(owner types.PlayerEntity)
+	Uuid        uuid.UUID
+
+	CanUseFunc            func(types.PlayerEntity, types.FightInstance) bool
+	ExecuteFunc           func(types.PlayerEntity, types.Entity, types.FightInstance, any) any
+	UpgradableExecuteFunc func(ctx types.SkillContext) any
+	CooldownFunc          func(int, int) int
+	DerivedStatsFunc      func(int) []types.DerivedStat
+	DescriptionFunc       func(int) string
+	StatsFunc             func(int) map[types.Stat]int
+	CostFunc              func(int) int
+	TriggerFunc           func(int) types.Trigger
+}
+
+// CanUse implements [types.PlayerSkillUpgradable].
+func (s SkillDef) CanUse(owner types.PlayerEntity, fightInstance types.FightInstance) bool {
+	if s.CanUseFunc == nil {
+		return true
+	}
+
+	return s.CanUseFunc(owner, fightInstance)
+}
+
+// Execute implements [types.PlayerSkillUpgradable].
+func (s SkillDef) Execute(owner types.PlayerEntity, target types.Entity, fightInstance types.FightInstance, meta any) any {
+	if s.ExecuteFunc == nil {
+		return nil
+	}
+
+	return s.ExecuteFunc(owner, target, fightInstance, meta)
+}
+
+// GetCD implements [types.PlayerSkillUpgradable].
+func (s SkillDef) GetCD() int {
+	if s.CD == 0 {
+		return BaseCooldowns[s.GetLevel()]
+	}
+
+	if s.CD == -1 {
+		return 0
+	}
+
+	return s.CD
+}
+
+// GetCooldown implements [types.PlayerSkillUpgradable].
+func (s SkillDef) GetCooldown(upgrades int) int {
+	if s.CooldownFunc == nil {
+		return s.GetCD()
+	}
+
+	return s.CooldownFunc(upgrades, s.GetCD())
+}
+
+// GetCost implements [types.PlayerSkillUpgradable].
+func (s SkillDef) GetCost() int {
+	if s.Cost == 0 {
+		return 1
+	}
+
+	if s.Cost == -1 {
+		return 0
+	}
+
+	return s.Cost
+}
+
+// GetDerivedStats implements [types.PlayerSkillUpgradable].
+func (s SkillDef) GetDerivedStats(upgrades int) []types.DerivedStat {
+	if s.DerivedStatsFunc == nil {
+		return []types.DerivedStat{}
+	}
+
+	return s.DerivedStatsFunc(upgrades)
+}
+
+// GetDescription implements [types.PlayerSkillUpgradable].
+func (s SkillDef) GetDescription() string {
+	return s.Description
+}
+
+// GetEvents implements [types.PlayerSkillUpgradable].
+func (s SkillDef) GetEvents() map[types.CustomTrigger]func(owner types.PlayerEntity) {
+	return s.Events
+}
+
+// GetLevel implements [types.PlayerSkillUpgradable].
+func (s SkillDef) GetLevel() int {
+	return s.Level
+}
+
+// GetName implements [types.PlayerSkillUpgradable].
+func (s SkillDef) GetName() string {
+	return s.Name
+}
+
+// GetPath implements [types.PlayerSkillUpgradable].
+func (s SkillDef) GetPath() types.SkillPath {
+	return s.Path
+}
+
+// GetStats implements [types.PlayerSkillUpgradable].
+func (s SkillDef) GetStats(upgrades int) map[types.Stat]int {
+	if s.StatsFunc == nil {
+		return make(map[types.Stat]int)
+	}
+
+	return s.StatsFunc(upgrades)
+}
+
+// GetTrigger implements [types.PlayerSkillUpgradable].
+func (s SkillDef) GetTrigger() types.Trigger {
+	return s.Trigger
+}
+
+// GetUUID implements [types.PlayerSkillUpgradable].
+func (s SkillDef) GetUUID() uuid.UUID {
+	return s.Uuid
+}
+
+// GetUpgradableCost implements [types.PlayerSkillUpgradable].
+func (s SkillDef) GetUpgradableCost(upgrades int) int {
+	if s.CostFunc == nil {
+		return s.GetCost()
+	}
+
+	return s.CostFunc(upgrades)
+}
+
+// GetUpgradableDescription implements [types.PlayerSkillUpgradable].
+func (s SkillDef) GetUpgradableDescription(upgrades int) string {
+	if s.DescriptionFunc == nil {
+		return s.Description
+	}
+
+	return s.DescriptionFunc(upgrades)
+}
+
+// GetUpgradableTrigger implements [types.PlayerSkillUpgradable].
+func (s SkillDef) GetUpgradableTrigger(upgrades int) types.Trigger {
+	if s.TriggerFunc == nil {
+		return s.Trigger
+	}
+
+	return s.TriggerFunc(upgrades)
+}
+
+// GetUpgrades implements [types.PlayerSkillUpgradable].
+func (s SkillDef) GetUpgrades() []types.PlayerSkillUpgrade {
+	return s.Upgrades
+}
+
+// IsLevelSkill implements [types.PlayerSkillUpgradable].
+func (s SkillDef) IsLevelSkill() bool {
+	return true
+}
+
+// UpgradableExecute implements [types.PlayerSkillUpgradable].
+func (s SkillDef) UpgradableExecute(ctx types.SkillContext) any {
+	if s.UpgradableExecuteFunc == nil {
+		return s.Execute(ctx.Owner, ctx.Target, ctx.Fight, ctx.Meta)
+	}
+
+	return s.UpgradableExecuteFunc(ctx)
+}
+
 func HasUpgrade(upgrades, check int) bool {
 	return upgrades&(1<<(check-1)) != 0
-}
-
-type NoEvents struct{}
-
-func (n NoEvents) GetEvents() map[types.CustomTrigger]func(owner types.PlayerEntity) {
-	return nil
-}
-
-type NoStats struct{}
-
-func (n NoStats) GetStats(upgrades int) map[types.Stat]int {
-	return map[types.Stat]int{}
-}
-
-func (n NoStats) GetDerivedStats(upgrades int) []types.DerivedStat {
-	return []types.DerivedStat{}
-}
-
-type DefaultCost struct{}
-
-func (d DefaultCost) GetCost() int {
-	return 1
-}
-
-func (d DefaultCost) GetUpgradableCost(upgrades int) int {
-	return 1
-}
-
-type DefaultActiveTrigger struct{}
-
-func (d DefaultActiveTrigger) GetTrigger() types.Trigger {
-	return types.Trigger{Type: types.TRIGGER_ACTIVE}
-}
-
-func (d DefaultActiveTrigger) GetUpgradableTrigger(upgrades int) types.Trigger {
-	return types.Trigger{Type: types.TRIGGER_ACTIVE}
-}
-
-type NoTrigger struct{}
-
-func (n NoTrigger) GetTrigger() types.Trigger {
-	return types.Trigger{Type: types.TRIGGER_TYPE_NONE}
-}
-
-func (n NoTrigger) GetUpgradableTrigger(upgrades int) types.Trigger {
-	return types.Trigger{Type: types.TRIGGER_TYPE_NONE}
-}
-
-type NoExecute struct{}
-
-func (n NoExecute) UpgradableExecute(owner types.PlayerEntity, target types.Entity, fightInstance types.FightInstance, meta interface{}) interface{} {
-	return nil
-}
-
-func (n NoExecute) GetCD() int {
-	return 0
-}
-
-func (n NoExecute) GetCooldown(upgrades int) int {
-	return 0
-}
-
-func (n NoExecute) GetCost() int {
-	return 0
-}
-
-func (n NoExecute) GetUpgradableCost(upgrades int) int {
-	return 0
-}
-
-type NoCost struct{}
-
-func (n NoCost) GetCost() int {
-	return 0
-}
-
-func (n NoCost) GetUpgradableCost(upgrades int) int {
-	return 0
-}
-
-type NoLevel struct{}
-
-func (n NoLevel) IsLevelSkill() bool {
-	return false
-}
-
-func (n NoLevel) GetUUID() uuid.UUID {
-	return uuid.New()
-}
-
-type NoCooldown struct{}
-
-func (n NoCooldown) GetCD() int {
-	return 0
-}
-
-func (n NoCooldown) GetCooldown(upgrades int) int {
-	return 0
-}
-
-type Counter struct {
-	NoExecute
-	NoEvents
-	NoStats
-	NoTrigger
-	NoLevel
-}
-
-func (c Counter) Execute(owner types.PlayerEntity, target types.Entity, fightInstance types.FightInstance, meta interface{}) interface{} {
-	return nil
-}
-
-func (c Counter) GetDescription() string {
-	return ""
-}
-
-func (c Counter) GetName() string {
-	return ""
-}
-
-func (c Counter) GetUUID() uuid.UUID {
-	return uuid.New()
 }

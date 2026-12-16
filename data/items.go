@@ -128,7 +128,7 @@ type ItemEffect struct {
 }
 
 func (ie ItemEffect) Execute(owner types.PlayerEntity, target types.Entity, fightInstance types.FightInstance, meta any) any {
-	if execute, exists := ie.EffectData["Execute"]; exists {
+	if execute, exists := ie.EffectData["RTExecute"]; exists {
 		res, err := execute.(func(...any) (any, error))(owner, target, fightInstance, meta)
 
 		if err != nil {
@@ -142,7 +142,7 @@ func (ie ItemEffect) Execute(owner types.PlayerEntity, target types.Entity, figh
 }
 
 func (ie ItemEffect) GetEvents() map[types.CustomTrigger]func(owner types.PlayerEntity) {
-	eventData, exists := ie.EffectData["Events"]
+	eventData, exists := ie.EffectData["RTEvents"]
 
 	if !exists {
 		return nil
@@ -150,11 +150,21 @@ func (ie ItemEffect) GetEvents() map[types.CustomTrigger]func(owner types.Player
 
 	events := map[types.CustomTrigger]func(owner types.PlayerEntity){}
 
-	for key, value := range eventData.(map[int]any) {
-		switch types.CustomTrigger(key) {
-		case types.CUSTOM_TRIGGER_UNLOCK:
-			events[types.CUSTOM_TRIGGER_UNLOCK] = func(owner types.PlayerEntity) {
-				value.(func(...any) (any, error))(owner)
+	switch m := eventData.(type) {
+	case map[int]any:
+		for key, value := range m {
+			if types.CustomTrigger(key) == types.CUSTOM_TRIGGER_UNLOCK {
+				events[types.CUSTOM_TRIGGER_UNLOCK] = func(owner types.PlayerEntity) {
+					value.(func(...any) (any, error))(owner)
+				}
+			}
+		}
+	case map[string]any:
+		for key, value := range m {
+			if key == "RTTRIGGER_UNLOCK" || key == "RTCUSTOM_TRIGGER_UNLOCK" {
+				events[types.CUSTOM_TRIGGER_UNLOCK] = func(owner types.PlayerEntity) {
+					value.(func(...any) (any, error))(owner)
+				}
 			}
 		}
 	}
@@ -163,6 +173,11 @@ func (ie ItemEffect) GetEvents() map[types.CustomTrigger]func(owner types.Player
 }
 
 func (ie ItemEffect) GetUUID() uuid.UUID {
+	if rawUID, exists := ie.EffectData["RTUUID"]; exists {
+		if s, ok := rawUID.(string); ok {
+			return uuid.MustParse(s)
+		}
+	}
 	return uuid.New()
 }
 
@@ -175,7 +190,7 @@ func (ie ItemEffect) GetDescription() string {
 }
 
 func (ie ItemEffect) GetCD() int {
-	if cd, exists := ie.EffectData["CD"]; exists {
+	if cd, exists := ie.EffectData["RTCD"]; exists {
 		return cd.(int)
 	}
 
@@ -187,12 +202,24 @@ func (ie ItemEffect) GetCost() int {
 }
 
 func (ie ItemEffect) GetTrigger() types.Trigger {
-	if _, exists := ie.EffectData["Trigger"]; exists {
-		//TODO parse this
-		return types.Trigger{}
-	} else {
+	rawTrigger, exists := ie.EffectData["RTTrigger"]
+	if !exists {
 		panic(fmt.Sprintf("Trigger is not defined"))
 	}
+
+	tMap, ok := rawTrigger.(map[string]any)
+	if !ok {
+		return types.Trigger{}
+	}
+
+	trigger := types.Trigger{}
+	if tType, ok := tMap["RTType"].(int); ok {
+		trigger.Type = types.SkillTriggerType(tType)
+	}
+	if tEvent, ok := tMap["RTEvent"].(int); ok {
+		trigger.Event = types.SkillTrigger(tEvent)
+	}
+	return trigger
 }
 
 func (ie ItemEffect) IsLevelSkill() bool {

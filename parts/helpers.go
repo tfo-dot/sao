@@ -83,6 +83,9 @@ func AddConsts(vm *parts.VM) {
 		"TRIGGER_PASSIVE":   int(types.TRIGGER_PASSIVE),
 		"TRIGGER_ACTIVE":    int(types.TRIGGER_ACTIVE),
 		"TRIGGER_TYPE_NONE": int(types.TRIGGER_TYPE_NONE),
+
+		"CUSTOM_TRIGGER_UNLOCK": int(types.CUSTOM_TRIGGER_UNLOCK),
+		"SOURCE_ITEM":           0,
 	})
 }
 
@@ -106,6 +109,39 @@ func AddFunctions(vm *parts.VM) {
 		randomElt := utils.RandomElement(fight.GetAlliesFor(*mobUuid)).GetUUID()
 
 		return &randomElt
+	})
+
+	env.DefineFunction("GetRandomAllyExcept", func(fight types.FightInstance, ownerUuid, excludeUuid *uuid.UUID) any {
+		allies := fight.GetAlliesFor(*ownerUuid)
+		filtered := make([]types.Entity, 0, len(allies))
+		for _, ally := range allies {
+			if ally.GetUUID() != *excludeUuid {
+				filtered = append(filtered, ally)
+			}
+		}
+		if len(filtered) == 0 {
+			return -1
+		}
+		uid := utils.RandomElement(filtered).GetUUID()
+		return &uid
+	})
+
+	env.DefineFunction("GetLowestHPAlly", func(fight types.FightInstance, ownerUuid *uuid.UUID) any {
+		allies := fight.GetAlliesFor(*ownerUuid)
+		if len(allies) == 0 {
+			return -1
+		}
+		best := allies[0]
+		bestRatio := float64(best.GetCurrentHP()) / float64(max(1, best.GetStat(types.STAT_HP)))
+		for _, ally := range allies[1:] {
+			ratio := float64(ally.GetCurrentHP()) / float64(max(1, ally.GetStat(types.STAT_HP)))
+			if ratio < bestRatio {
+				best = ally
+				bestRatio = ratio
+			}
+		}
+		uid := best.GetUUID()
+		return &uid
 	})
 
 	env.DefineFunction("DefaultAction", func(f types.FightInstance, m types.MobEntity) []any {
@@ -169,6 +205,11 @@ func AddFunctions(vm *parts.VM) {
 	})
 
 	env.DefineFunction("ApplyEffect", func(ent types.Entity, effect any) {
+		if actEffect, ok := effect.(*types.ActionEffect); ok {
+			ent.ApplyEffect(*actEffect)
+			return
+		}
+
 		dataMap := effect.(map[string]any)
 
 		actEffect := types.ActionEffect{

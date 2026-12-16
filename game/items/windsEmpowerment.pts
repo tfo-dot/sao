@@ -1,0 +1,40 @@
+let ReservedUIDs = [
+  "00000000-0000-0000-0000-000000000018",
+  "00000000-0000-0001-0000-000000000018",
+  "00000000-0000-0001-0001-000000000018"
+]
+
+let UUID = ReservedUIDs[0]
+let Name = "Wietrzne wzmocenienie"
+let Description = "Otrzymujesz SPD w zależności od siły leczenia i tarcz. Oraz leczysz przy ataku"
+
+let Stats = |>
+  HEAL_POWER: 10, AD: 15,
+  Derived: [ |> Base: STAT_HEAL_POWER, Derived: STAT_SPD, Percent: 100 <| ]
+<|
+
+let Effects = [
+  |>
+    Trigger: |> Type: TRIGGER_PASSIVE, Event: TRIGGER_ATTACK_HIT <|,
+    UUID: ReservedUIDs[1],
+    Execute: fun(owner, target, fightInstance, meta) {
+      let healTarget = GetLowestHPAlly(fightInstance, GetUUID(owner))
+      if healTarget == (0-1) {
+        return |> <|
+      }
+
+      let healValue = PercentOf(GetStat(owner, STAT_AD), 10)
+
+      HandleAction(fightInstance, |>
+        Event: ACTION_EFFECT,
+        Source: GetUUID(owner),
+        Target: healTarget,
+        Meta: |>
+          Effect: EFFECT_HEAL,
+          Value: healValue,
+          Duration: 0
+        <|
+      <|)
+    }
+  <|
+]

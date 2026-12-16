@@ -20,6 +20,66 @@ type PlayerSkill interface {
 	GetEvents() map[CustomTrigger]func(owner PlayerEntity)
 }
 
+type SimpleSkill struct {
+	Name        string
+	CD          int
+	Cost        int
+	Description string
+	Uuid        uuid.UUID
+	Trigger     Trigger
+	ExecuteFunc func(PlayerEntity, Entity, FightInstance, any) any
+	Events      map[CustomTrigger]func(owner PlayerEntity)
+}
+
+// Execute implements [PlayerSkill].
+func (s SimpleSkill) Execute(owner PlayerEntity, target Entity, fightInstance FightInstance, meta any) any {
+	if s.ExecuteFunc == nil {
+		return nil
+	}
+
+	return s.ExecuteFunc(owner, target, fightInstance, meta)
+}
+
+// GetCD implements [PlayerSkill].
+func (s SimpleSkill) GetCD() int {
+	return s.CD
+}
+
+// GetCost implements [PlayerSkill].
+func (s SimpleSkill) GetCost() int {
+	return s.Cost
+}
+
+// GetDescription implements [PlayerSkill].
+func (s SimpleSkill) GetDescription() string {
+	return s.Description
+}
+
+// GetEvents implements [PlayerSkill].
+func (s SimpleSkill) GetEvents() map[CustomTrigger]func(owner PlayerEntity) {
+	return s.Events
+}
+
+// GetName implements [PlayerSkill].
+func (s SimpleSkill) GetName() string {
+	return s.Name
+}
+
+// GetTrigger implements [PlayerSkill].
+func (s SimpleSkill) GetTrigger() Trigger {
+	return s.Trigger
+}
+
+// GetUUID implements [PlayerSkill].
+func (s SimpleSkill) GetUUID() uuid.UUID {
+	return s.Uuid
+}
+
+// IsLevelSkill implements [PlayerSkill].
+func (s SimpleSkill) IsLevelSkill() bool {
+	return false
+}
+
 type PlayerSkillUpgradable interface {
 	PlayerSkill
 
@@ -30,7 +90,7 @@ type PlayerSkillUpgradable interface {
 	GetPath() SkillPath
 	GetUpgrades() []PlayerSkillUpgrade
 	GetCooldown(upgrades int) int
-	UpgradableExecute(owner PlayerEntity, target Entity, fightInstance FightInstance, meta any) any
+	UpgradableExecute(context SkillContext) any
 	GetUpgradableTrigger(upgrades int) Trigger
 	GetStats(upgrades int) map[Stat]int
 	GetDerivedStats(upgrades int) []DerivedStat
@@ -138,6 +198,18 @@ const (
 	PathDamage
 	PathSpecial
 )
+
+type SkillContext struct {
+	Owner    PlayerEntity
+	Target   Entity
+	Fight    FightInstance
+	Upgrades int
+	Meta     any
+}
+
+func (c SkillContext) HasUpgrade(idx int) bool {
+	return c.Upgrades&(1<<(idx-1)) != 0
+}
 
 type PlayerItem struct {
 	UUID         uuid.UUID
