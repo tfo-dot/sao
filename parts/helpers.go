@@ -50,6 +50,7 @@ func AddConsts(vm *parts.VM) {
 
 		"LOOT_EXP":  int(types.LOOT_EXP),
 		"LOOT_GOLD": int(types.LOOT_GOLD),
+		"LOOT_ITEM": int(types.LOOT_ITEM),
 
 		"ACTION_ATTACK":  int(types.ACTION_ATTACK),
 		"ACTION_DEFEND":  int(types.ACTION_DEFEND),

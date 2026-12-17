@@ -1,0 +1,16 @@
+let UUID = "00000000-0000-0000-0000-000000000213"
+let Name = "Relikt Harmonii"
+let Description = "Katalizator wsparcia używany do awansu Furii na wyższe Tiery."
+
+let TakesSlot = false
+let Stacks = true
+let Consume = false
+let Count = 1
+let MaxCount = 99
+
+let Stats = |> <|
+let Effects = []
+let Recipe = [
+  |> Item: "Fragment Furii", Count: 3 <|,
+  |> Item: "Rosa Wsparcia", Count: 2 <|
+]

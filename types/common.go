@@ -112,11 +112,14 @@ type LootType int
 const (
 	LOOT_EXP LootType = iota
 	LOOT_GOLD
+	LOOT_ITEM
 )
 
 type Loot struct {
-	Type  LootType
-	Count int
+	Type     LootType
+	Count    int
+	ItemName string `parts:"Item,ignoreEmpty"`
+	Chance   int    `parts:"Chance,ignoreEmpty"`
 }
 
 type ActionEnum int

@@ -6,7 +6,8 @@ let Name = "Duch Mrozu"
 
 let Loot = [
   |> Type: LOOT_EXP, Count: 280 <|,
-  |> Type: LOOT_GOLD, Count: 330 <|
+  |> Type: LOOT_GOLD, Count: 330 <|,
+  |> Type: LOOT_ITEM, Count: 1, Item: "Odłamek Kontroli", Chance: 40 <|
 ]
 
 let Action(mob, fight) {

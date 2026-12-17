@@ -127,6 +127,12 @@ func commandListener(event *events.ApplicationCommandInteractionCreate) {
 	case "pomoc":
 		event.CreateMessage(helpMessage)
 		return
+	case "craft":
+		event.CreateMessage(RenderMessageCreate(World.BuildCraftMessage(playerChar, "")))
+		return
+	case "furia":
+		event.CreateMessage(RenderMessageCreate(World.BuildFuryMessage(playerChar, "")))
+		return
 	case "mapa":
 		floorNames := make([]string, 0, len(data.FloorMap))
 		for name := range data.FloorMap {

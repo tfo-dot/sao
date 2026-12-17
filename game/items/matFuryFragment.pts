@@ -1,0 +1,12 @@
+let UUID = "00000000-0000-0000-0000-000000000205"
+let Name = "Fragment Furii"
+let Description = "Surowy fragment energii Furii znajdowany podczas eksploracji."
+
+let TakesSlot = false
+let Stacks = true
+let Consume = false
+let Count = 1
+let MaxCount = 99
+
+let Stats = |> <|
+let Effects = []

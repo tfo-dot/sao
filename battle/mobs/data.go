@@ -1,6 +1,7 @@
 package mobs
 
 import (
+	"fmt"
 	"os"
 	"sao/data"
 	"sao/types"
@@ -85,20 +86,31 @@ func GetMobs() map[string]MobEntity {
 			mobEntity.HP = val.(int)
 		}
 
+		fmt.Println(mobEntity.Loot)
+
 		if vm.Enviroment.Has("RTLoot") {
 			if lootList, err := saoParts.FetchVal(vm, "Loot"); err != nil {
 				panic(err)
 			} else {
 				for _, rawLoot := range lootList.([]any) {
 					lootMap := rawLoot.(map[string]any)
-					mobEntity.Loot = append(mobEntity.Loot, types.Loot{
+					loot := types.Loot{
 						Type:  types.LootType(lootMap["RTType"].(int)),
 						Count: lootMap["RTCount"].(int),
-					})
+					}
+					if itemName, ok := lootMap["RTItem"].(string); ok {
+						loot.ItemName = itemName
+					}
+					if chance, ok := lootMap["RTChance"].(int); ok {
+						loot.Chance = chance
+					}
+					mobEntity.Loot = append(mobEntity.Loot, loot)
 				}
 			}
 		}
 
+		fmt.Println(mobEntity.Loot)
+		
 		mobs[mobEntity.Id] = mobEntity
 	}
 

@@ -12,6 +12,14 @@ var DISCORD_COMMANDS = []discord.ApplicationCommandCreate{
 		Description: "Pokaż dostępne piętra i lokacje",
 	},
 	discord.SlashCommandCreate{
+		Name:        "craft",
+		Description: "Kuźnia — wykuj relikty i materiały dla Furii",
+	},
+	discord.SlashCommandCreate{
+		Name:        "furia",
+		Description: "Zarządzaj swoją Furią, Tierami i wariantami",
+	},
+	discord.SlashCommandCreate{
 		Name:        "link",
 		Description: "Połącz konto Discord z Telegramem",
 		Options: []discord.ApplicationCommandOption{

@@ -211,6 +211,11 @@ func (c SkillContext) HasUpgrade(idx int) bool {
 	return c.Upgrades&(1<<(idx-1)) != 0
 }
 
+type CraftIngredient struct {
+	ItemName string
+	Count    int
+}
+
 type PlayerItem struct {
 	UUID         uuid.UUID
 	Name         string
@@ -220,10 +225,12 @@ type PlayerItem struct {
 	Consume      bool `parts:"Consume,ignoreEmpty"`
 	Count        int
 	MaxCount     int
-	Hidden       bool          `parts:"Hidden,ignoreEmpty"`
-	Stats        map[Stat]int  `parts:"PartsStats,ignoreEmpty"`
-	DerivedStats []DerivedStat `parts:"PartsDerivedStats,ignoreEmpty"`
-	Effects      []PlayerSkill `parts:"EffectsList,ignoreEmpty"`
+	Hidden       bool              `parts:"Hidden,ignoreEmpty"`
+	Stats        map[Stat]int      `parts:"PartsStats,ignoreEmpty"`
+	DerivedStats []DerivedStat     `parts:"PartsDerivedStats,ignoreEmpty"`
+	Effects      []PlayerSkill     `parts:"EffectsList,ignoreEmpty"`
+	Recipe       []CraftIngredient `parts:"PartsRecipe,ignoreEmpty"`
+	RecipeCount  int               `parts:"RecipeCount,ignoreEmpty"`
 }
 
 func (item *PlayerItem) UseItem(owner PlayerEntity, target Entity, fight FightInstance) {

@@ -10,6 +10,7 @@ import (
 	"sao/player/inventory"
 	"sao/types"
 	"sao/utils"
+	"sao/world/fury"
 	"sao/world/party"
 	"slices"
 	"strconv"
@@ -61,6 +62,7 @@ type PlayerMeta struct {
 	Location       *types.Location
 	UnlockedFloors []string
 	WaitToHeal     bool
+	Fury           *fury.Fury
 }
 
 func (pM *PlayerMeta) HasFloorUnlocked(floor types.Floor) bool {
@@ -467,6 +469,9 @@ func (p *Player) GetAllEffects() []types.ActionEffect {
 }
 
 func (p *Player) CanAttack() bool {
+	if p.Meta.Fury != nil && p.Meta.Fury.BlocksBasicAttack() {
+		return false
+	}
 	return p.GetEffectByType(types.EFFECT_STUN) == nil
 }
 
@@ -507,6 +512,10 @@ func (p *Player) CanUseSkill(skill types.PlayerSkill) bool {
 		}
 
 		if cs, exists := p.Inventory.CustomSkills[skill.GetUUID()]; exists && cs.CD != 0 {
+			return false
+		}
+
+		if p.Meta.Fury != nil && p.Meta.Fury.GetCooldown(skill.GetUUID()) != 0 {
 			return false
 		}
 	}
@@ -600,6 +609,9 @@ func (p *Player) GetStat(stat types.Stat) int {
 	}
 
 	statValue += p.Inventory.GetStat(stat)
+	if p.Meta.Fury != nil {
+		statValue += p.Meta.Fury.GetStat(stat)
+	}
 
 	for _, effect := range p.GetDerivedStats() {
 		if effect.Derived == stat {
@@ -614,12 +626,41 @@ func (p *Player) GetStat(stat types.Stat) int {
 	return statValue + (statValue * percentValue / 100)
 }
 
+func (p *Player) UpgradeFuryTier() (string, bool) {
+	if p.Meta.Fury == nil {
+		return "Nie masz jeszcze przypisanej Furii.", false
+	}
+	f := p.Meta.Fury
+	next := f.NextTier()
+	if next == nil {
+		return "Twoja Furia osiągnęła już maksymalny Tier!", false
+	}
+	reqLvl := f.MaxLevelForCurrentTier()
+	if f.XP.LVL < reqLvl {
+		return fmt.Sprintf("Furia wymaga poziomu %d, aby awansować na Tier %d (obecnie %d).", reqLvl, next.Tier, f.XP.LVL), false
+	}
+	for itemName, reqCount := range next.RequiredItems {
+		have := p.Inventory.CountItemByName(itemName)
+		if have < reqCount {
+			return fmt.Sprintf("Brakuje materiału: **%s** (%d/%d).", itemName, have, reqCount), false
+		}
+	}
+	for itemName, reqCount := range next.RequiredItems {
+		p.Inventory.ConsumeItemByName(itemName, reqCount)
+	}
+	f.CurrentTier++
+	return fmt.Sprintf("🔥 **%s** awansowała na **Tier %d: %s**!", f.Name, f.CurrentTier, next.Name), true
+}
+
 func (p *Player) Cleanse() {
 	p.Stats.Effects = base.Cleanse(p)
 }
 
 func (p *Player) GetUpgrades(lvl int) int {
-	return p.Inventory.LevelSkills[lvl].Upgrades
+	if sk, ok := p.Inventory.LevelSkills[lvl]; ok && sk != nil {
+		return sk.Upgrades
+	}
+	return 0
 }
 
 func (p *Player) GetLvlSkill(lvl int) types.PlayerSkill {
@@ -633,16 +674,31 @@ func (p *Player) GetLvlSkill(lvl int) types.PlayerSkill {
 }
 
 func (p *Player) GetCustomSkill(id uuid.UUID) types.PlayerSkill {
-	cs, exists := p.Inventory.CustomSkills[id]
-	if !exists {
-		return nil
+	if cs, exists := p.Inventory.CustomSkills[id]; exists {
+		return cs.Skill
 	}
-	return cs.Skill
+	if p.Meta.Fury != nil {
+		for _, sk := range p.Meta.Fury.GetSkills() {
+			if sk.GetUUID() == id {
+				return sk
+			}
+		}
+	}
+	return nil
 }
 
 func (p *Player) SetCustomCD(id uuid.UUID, value int) {
 	if cs, exists := p.Inventory.CustomSkills[id]; exists {
 		cs.CD = value
+		return
+	}
+	if p.Meta.Fury != nil {
+		for _, sk := range p.Meta.Fury.GetSkills() {
+			if sk.GetUUID() == id {
+				p.Meta.Fury.SetCooldown(id, value)
+				return
+			}
+		}
 	}
 }
 
@@ -719,6 +775,9 @@ func (p *Player) ReduceCooldowns(event types.SkillTrigger) {
 			if cs.CD > 0 {
 				cs.CD--
 			}
+		}
+		if p.Meta.Fury != nil {
+			p.Meta.Fury.ReduceCooldowns()
 		}
 	}
 }
@@ -810,6 +869,30 @@ func (p *Player) TriggerEvent(event types.SkillTrigger, data types.EventData, me
 		}
 	}
 
+	if p.Meta.Fury != nil {
+		for _, skill := range p.Meta.Fury.GetSkills() {
+			trigger := skill.GetTrigger()
+			if trigger.Type != types.TRIGGER_PASSIVE || trigger.Event != event {
+				continue
+			}
+			if cd := skill.GetCD(); cd != 0 {
+				if p.Meta.Fury.GetCooldown(skill.GetUUID()) != 0 {
+					continue
+				}
+				p.Meta.Fury.SetCooldown(skill.GetUUID(), cd)
+			}
+			if cost := skill.GetCost(); cost != 0 {
+				if cost > p.GetCurrentMana() {
+					continue
+				}
+				p.Stats.CurrentMana -= cost
+			}
+			if temp := skill.Execute(p, data.Target, data.Fight, meta); temp != nil {
+				returnMeta = append(returnMeta, temp)
+			}
+		}
+	}
+
 	return returnMeta
 }
 
@@ -877,6 +960,9 @@ func (p *Player) ClearFight() {
 	p.Meta.FightInstance = nil
 	for _, cs := range p.Inventory.CustomSkills {
 		cs.CD = 0
+	}
+	if p.Meta.Fury != nil {
+		p.Meta.Fury.ResetFightState()
 	}
 }
 

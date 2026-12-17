@@ -6,5 +6,6 @@ let Name = "Skalniak"
 
 let Loot = [
   |> Type: LOOT_EXP, Count: 55 <|,
-  |> Type: LOOT_GOLD, Count: 50 <|
+  |> Type: LOOT_GOLD, Count: 50 <|,
+  |> Type: LOOT_ITEM, Count: 1, Item: "Rdzeń Obrony", Chance: 35 <|
 ]

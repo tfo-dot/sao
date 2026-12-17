@@ -341,6 +341,12 @@ func handleCommand(ctx context.Context, b *bot.Bot, m *models.Message) {
 		}
 		sendReply(ctx, b, chatID, types.Message{Content: fmt.Sprintf("Zaimportowano umiejętność <b>%s</b> (%d/%d pkt)!", cs.Name, used, budget)})
 
+	case "craft":
+		sendReply(ctx, b, chatID, World.BuildCraftMessage(playerChar, ""))
+
+	case "furia":
+		sendReply(ctx, b, chatID, World.BuildFuryMessage(playerChar, ""))
+
 	case "skill":
 		sendReply(ctx, b, chatID, types.Message{
 			Content: fmt.Sprintf("Zarządzanie umiejętnościami (dostępne punkty: %d):", playerChar.GetAvailableSkillActions()),
@@ -554,6 +560,13 @@ func handleFightCallback(ctx context.Context, b *bot.Bot, chatID int64, msgID in
 				opts = append(opts, types.SelectOption{Label: "✨ " + cs.Skill.GetName(), Value: "c|" + cs.Skill.UUID.String()})
 			}
 		}
+		if pl.Meta.Fury != nil {
+			for _, fs := range pl.Meta.Fury.GetSkills() {
+				if fs.GetTrigger().Type == types.TRIGGER_ACTIVE && pl.CanUseSkill(fs) {
+					opts = append(opts, types.SelectOption{Label: "🔥 " + fs.GetName(), Value: "c|" + fs.GetUUID().String()})
+				}
+			}
+		}
 		if len(opts) == 0 {
 			sendReply(ctx, b, chatID, types.Message{Content: "Brak dostępnych umiejętności"})
 			return
@@ -753,6 +766,16 @@ func handleSkillCallback(ctx context.Context, b *bot.Bot, chatID int64, msgID in
 	}
 
 	switch {
+	case strings.HasPrefix(dataStr, "craft/"):
+		if msg, ok := World.HandleCraftAction(pl, dataStr); ok {
+			editReply(ctx, b, chatID, msgID, msg)
+		}
+
+	case strings.HasPrefix(dataStr, "fury/"):
+		if msg, ok := World.HandleFuryAction(pl, dataStr); ok {
+			editReply(ctx, b, chatID, msgID, msg)
+		}
+
 	case dataStr == "sk/show":
 		if len(pl.Inventory.LevelSkills) == 0 && len(pl.Inventory.CustomSkills) == 0 {
 			editReply(ctx, b, chatID, msgID, types.Message{Content: "Brak odblokowanych umiejętności."})

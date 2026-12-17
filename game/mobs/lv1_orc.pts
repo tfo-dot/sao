@@ -6,5 +6,6 @@ let Name = "Ork"
 
 let Loot = [
   |> Type: LOOT_EXP,  Count: 165 <|,
-  |> Type: LOOT_GOLD, Count: 290 <|
+  |> Type: LOOT_GOLD, Count: 290 <|,
+  |> Type: LOOT_ITEM, Count: 1, Item: "Esencja Ataku", Chance: 40 <|
 ]

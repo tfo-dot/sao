@@ -385,7 +385,7 @@ func (c *CustomSkill) UpgradableExecute(ctx types.SkillContext) any {
 	return nil
 }
 
-func (c *CustomSkill) registerReactiveHooks(owner types.PlayerEntity, target types.Entity, fight types.FightInstance, st *customFightState) {
+func (c *CustomSkill) registerReactiveHooks(owner types.PlayerEntity, target types.Entity, _ types.FightInstance, st *customFightState) {
 	hookEvents := map[string]types.SkillTrigger{
 		"on_hit":     types.TRIGGER_ATTACK_HIT,
 		"on_got_hit": types.TRIGGER_DAMAGE_GOT_HIT,

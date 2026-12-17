@@ -10,6 +10,7 @@ import (
 	"sao/data"
 	"sao/player"
 	"sao/types"
+	"sao/utils"
 	"sao/world/party"
 	"slices"
 	"sort"
@@ -142,6 +143,22 @@ func (w *World) PlayerFight(pUuid uuid.UUID, location *types.Location, threadId 
 	go w.ListenForFight(fightUUID)
 }
 
+func rollGatherDrop(p *player.Player) string {
+	if utils.RandomNumber(1, 100) > 30 {
+		return ""
+	}
+	pool := []string{"Fragment Furii", "Fragment Furii", "Fragment Furii", "Esencja Ataku", "Rdzeń Obrony", "Rosa Wsparcia", "Odłamek Kontroli"}
+	picked := utils.RandomElement(pool)
+	item, ok := data.FindItemByName(picked)
+	if !ok {
+		return ""
+	}
+	copyItem := item
+	copyItem.Count = 1
+	p.Inventory.AddItem(&copyItem)
+	return fmt.Sprintf("\n🔎 Znalazłeś przy okazji: **%s**!", copyItem.Name)
+}
+
 func (w *World) PlayerSearch(pUuid uuid.UUID, threadId string, platform types.UserPlatform) (*types.Message, func()) {
 	player := w.Players[pUuid]
 	location := player.Meta.Location
@@ -150,11 +167,13 @@ func (w *World) PlayerSearch(pUuid uuid.UUID, threadId string, platform types.Us
 		return nil, nil
 	}
 
+	gatherNote := rollGatherDrop(player)
+
 	if len(location.Enemies) == 1 {
 		enemy := location.Enemies[0]
 
 		if enemy.MinNum == enemy.MaxNum {
-			return &types.Message{Content: "Szukanie..."}, func() {
+			return &types.Message{Content: "Szukanie..." + gatherNote}, func() {
 				w.PlayerFight(pUuid, location, threadId, enemy.Enemy, enemy.MinNum, platform)
 			}
 		}
@@ -176,6 +195,7 @@ func (w *World) PlayerSearch(pUuid uuid.UUID, threadId string, platform types.Us
 		}
 
 		return &types.Message{
+			Content: strings.TrimSpace(gatherNote),
 			Selects: []types.SelectMenu{{
 				CustomId:    "chc/" + selectMenuUuid,
 				Placeholder: "Wybierz ilość przeciwników",
@@ -430,6 +450,7 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 
 			overallXp := 0
 			overallGold := 0
+			droppedItems := make(map[string]int)
 			unlockFloors := make([]string, 0)
 
 			for _, entity := range fight.Entities {
@@ -449,6 +470,11 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 						overallXp += loot.Count
 					case types.LOOT_GOLD:
 						overallGold += loot.Count
+					case types.LOOT_ITEM:
+						if loot.ItemName != "" && (loot.Chance <= 0 || utils.RandomNumber(1, 100) <= loot.Chance) {
+							count := max(1, loot.Count)
+							droppedItems[loot.ItemName] += count
+						}
 					}
 				}
 			}
@@ -478,7 +504,11 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 						}
 					}
 
-					player.AddEXP(overallXp / len(partyData.Players))
+					gainedXP := overallXp / len(partyData.Players)
+					player.AddEXP(gainedXP)
+					if player.Meta.Fury != nil {
+						player.Meta.Fury.AddXP(utils.PercentOf(gainedXP, 20))
+					}
 
 					if _, ok := xpMap[member.PlayerUuid]; !ok {
 						xpMap[member.PlayerUuid] = overallXp / len(partyData.Players)
@@ -511,6 +541,9 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 					}
 
 					player.AddEXP(overallXp)
+					if player.Meta.Fury != nil {
+						player.Meta.Fury.AddXP(utils.PercentOf(overallXp, 20))
+					}
 
 					if _, ok := xpMap[entityUuid]; !ok {
 						xpMap[entityUuid] = overallXp
@@ -562,6 +595,25 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 				}
 
 				lootSummaryText.WriteString(fmt.Sprintf("%v - XP: %d, Złoto: %d\n", entity.GetName(), xpGotten, goldGotten))
+			}
+
+			for itemName, count := range droppedItems {
+				baseItem, ok := data.FindItemByName(itemName)
+				if !ok {
+					continue
+				}
+				for _, entity := range wonEntities {
+					if entity.GetFlags()&types.ENTITY_AUTO != 0 {
+						continue
+					}
+					p := w.Players[entity.GetUUID()]
+					if p != nil {
+						copyItem := baseItem
+						copyItem.Count = count
+						p.Inventory.AddItem(&copyItem)
+					}
+				}
+				lootSummaryText.WriteString(fmt.Sprintf("🎁 Zdobyto: **%s x%d**\n", itemName, count))
 			}
 
 			for _, floorName := range newlyUnlocked {
@@ -717,6 +769,13 @@ func (w *World) ListenForFight(fightUuid uuid.UUID) {
 			for _, cs := range player.Inventory.CustomSkills {
 				if player.CanUseSkill(cs.Skill) {
 					filteredSkillsCount++
+				}
+			}
+			if player.Meta.Fury != nil {
+				for _, fs := range player.Meta.Fury.GetSkills() {
+					if fs.GetTrigger().Type == types.TRIGGER_ACTIVE && player.CanUseSkill(fs) {
+						filteredSkillsCount++
+					}
 				}
 			}
 			skillButton := types.Button{

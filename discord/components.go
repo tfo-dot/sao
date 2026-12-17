@@ -206,6 +206,28 @@ func ComponentHandler(event *events.ComponentInteractionCreate) {
 		return
 	}
 
+	if strings.HasPrefix(customId, "craft/") {
+		pl := World.GetPlayer(event.User().ID.String())
+		if pl == nil {
+			return
+		}
+		if msg, ok := World.HandleCraftAction(pl, customId); ok {
+			_ = event.UpdateMessage(RenderMessageUpdate(msg))
+		}
+		return
+	}
+
+	if strings.HasPrefix(customId, "fury/") {
+		pl := World.GetPlayer(event.User().ID.String())
+		if pl == nil {
+			return
+		}
+		if msg, ok := World.HandleFuryAction(pl, customId); ok {
+			_ = event.UpdateMessage(RenderMessageUpdate(msg))
+		}
+		return
+	}
+
 	if strings.HasPrefix(customId, "sup") {
 		HandleSkillUpgrade(event)
 		return
@@ -359,6 +381,13 @@ func ComponentHandler(event *events.ComponentInteractionCreate) {
 			for _, cs := range player.Inventory.CustomSkills {
 				if player.CanUseSkill(cs.Skill) {
 					options = append(options, discord.NewStringSelectMenuOption("✨ "+cs.Skill.GetName(), "c|"+cs.Skill.UUID.String()))
+				}
+			}
+			if player.Meta.Fury != nil {
+				for _, fs := range player.Meta.Fury.GetSkills() {
+					if fs.GetTrigger().Type == types.TRIGGER_ACTIVE && player.CanUseSkill(fs) {
+						options = append(options, discord.NewStringSelectMenuOption("🔥 "+fs.GetName(), "c|"+fs.GetUUID().String()))
+					}
 				}
 			}
 

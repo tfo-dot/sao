@@ -131,6 +131,43 @@ func (inv *PlayerInventory) AddItem(item *types.PlayerItem) {
 	inv.Items = append(inv.Items, item)
 }
 
+func (inv PlayerInventory) CountItemByName(name string) int {
+	total := 0
+	for _, item := range inv.Items {
+		if item.Name == name {
+			total += max(1, item.Count)
+		}
+	}
+	return total
+}
+
+func (inv *PlayerInventory) ConsumeItemByName(name string, amount int) bool {
+	if amount <= 0 {
+		return true
+	}
+	if inv.CountItemByName(name) < amount {
+		return false
+	}
+	remaining := amount
+	kept := make([]*types.PlayerItem, 0, len(inv.Items))
+	for _, item := range inv.Items {
+		if item.Name != name || remaining <= 0 {
+			kept = append(kept, item)
+			continue
+		}
+		cnt := max(1, item.Count)
+		if cnt <= remaining {
+			remaining -= cnt
+			continue
+		}
+		item.Count = cnt - remaining
+		remaining = 0
+		kept = append(kept, item)
+	}
+	inv.Items = kept
+	return true
+}
+
 func (inv PlayerInventory) GetStat(stat types.Stat) int {
 	value := 0
 

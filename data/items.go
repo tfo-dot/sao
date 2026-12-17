@@ -5,6 +5,7 @@ import (
 	"os"
 	saoParts "sao/parts"
 	"sao/types"
+	"sort"
 	"strings"
 
 	"github.com/google/uuid"
@@ -12,6 +13,20 @@ import (
 )
 
 var Items = GetItems()
+var CraftRecipes = buildCraftRecipes()
+
+func buildCraftRecipes() []types.PlayerItem {
+	recipes := make([]types.PlayerItem, 0)
+	for _, item := range Items {
+		if len(item.Recipe) > 0 {
+			recipes = append(recipes, item)
+		}
+	}
+	sort.Slice(recipes, func(i, j int) bool {
+		return recipes[i].Name < recipes[j].Name
+	})
+	return recipes
+}
 
 func GetItems() map[uuid.UUID]types.PlayerItem {
 	dirData, err := os.ReadDir(Config.GameDataLocation + "/items")
@@ -116,6 +131,23 @@ func GetItems() map[uuid.UUID]types.PlayerItem {
 		}
 
 		item.UUID = uuid.MustParse(rawUUID.(string))
+
+		if vm.Enviroment.Has("RTRecipe") {
+			recipeList, err := saoParts.FetchVal(vm, "Recipe")
+			if err != nil {
+				panic(err)
+			}
+			for _, rawIng := range recipeList.([]any) {
+				ingMap := rawIng.(map[string]any)
+				item.Recipe = append(item.Recipe, types.CraftIngredient{
+					ItemName: ingMap["RTItem"].(string),
+					Count:    ingMap["RTCount"].(int),
+				})
+			}
+			if item.RecipeCount <= 0 {
+				item.RecipeCount = 1
+			}
+		}
 
 		items[item.UUID] = item
 	}
@@ -224,4 +256,13 @@ func (ie ItemEffect) GetTrigger() types.Trigger {
 
 func (ie ItemEffect) IsLevelSkill() bool {
 	return false
+}
+
+func FindItemByName(name string) (types.PlayerItem, bool) {
+	for _, item := range Items {
+		if item.Name == name {
+			return item, true
+		}
+	}
+	return types.PlayerItem{}, false
 }

@@ -1,0 +1,12 @@
+let UUID = "00000000-0000-0000-0000-000000000201"
+let Name = "Esencja Ataku"
+let Description = "Materiał klasy Atak służący do awansu Furii."
+
+let TakesSlot = false
+let Stacks = true
+let Consume = false
+let Count = 1
+let MaxCount = 99
+
+let Stats = |> <|
+let Effects = []
